@@ -109,9 +109,15 @@ export const SessionDetailDto = z.object({
       bvn: z.string(),
       dateOfBirth: z.string(),
       walletBalanceKobo: z.number(),
+      /** Only a dummy account can be cleared. */
+      isDummy: z.boolean(),
       createdAt: z.string(),
       holdings: z.array(
-        z.object({ productCode: z.string(), balanceKobo: z.number() }),
+        z.object({
+          productCode: z.string(),
+          title: z.string(),
+          balanceKobo: z.number(),
+        }),
       ),
     })
     .nullable(),

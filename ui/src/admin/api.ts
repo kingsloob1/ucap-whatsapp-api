@@ -52,6 +52,17 @@ const schemas = {
       404: ProblemResponseDto,
     },
   },
+  "DELETE /admin/api/users/:waId": {
+    params: WaIdParamsDto,
+    responses: {
+      200: OkResponseDto,
+      400: ProblemResponseDto,
+      401: ProblemResponseDto,
+      403: ProblemResponseDto,
+      404: ProblemResponseDto,
+      429: ProblemResponseDto,
+    },
+  },
 } satisfies SchemaSource<Routes>["schemas"];
 
 /** Same-origin, so the HttpOnly session cookie goes with every call. Statuses outside the manifest come back as results. */

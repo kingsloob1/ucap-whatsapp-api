@@ -324,6 +324,7 @@ Everything is read from the environment (Bun loads `.env` automatically). See `.
 | `GET /admin/api/sessions`              | cookie                     | 120/min                 | Conversations, filtered by `source`, `status` and `search`, paged by `page` and `pageSize`                           |
 | `GET /admin/api/sessions/:waId`        | cookie                     | 120/min                 | Live state (secrets redacted), account, message log                                                                  |
 | `POST /admin/api/sessions/:waId/reset` | cookie                     | 120/min                 | Ends the conversation                                                                                                |
+| `DELETE /admin/api/users/:waId`        | cookie                     | 120/min                 | Deletes the number's dummy account, so it onboards again                                                             |
 | `GET /admin/jobs/`                     | cookie                     | 120/min                 | The bun-jobs-ui dashboard (redirects to sign-in)                                                                     |
 | `/admin/jobs-api/*`                    | cookie                     | 300/min                 | The bun-jobs management API (+ live-events WebSocket)                                                                |
 | `POST /dev/messages`                   | dev only                   | 60/min                  | Send a message as a WhatsApp user through the queues (`202`; replies are delivered to the simulator, never WhatsApp) |
@@ -478,6 +479,11 @@ and calls `POST /dev/flows/exchange`.
     (the PIN hash redacted, the BVN masked), the account and holdings, and the full message log.
     PINs are logged as `••••` and BVNs masked.
   - **Reset session** ends a conversation; the user's next message starts from the welcome.
+  - **Clear user record** (under Account) permanently deletes the number's account with its
+    wallet, investments and transactions, and ends its session, so the user's next message starts
+    onboarding again. The same BVN can be used. The message log stays.
+    Only dummy accounts (`users.is_dummy`) have it: an account from a real integration can't be
+    cleared, here or from the simulator.
 - **Jobs dashboard:** `/admin/jobs`, the bun-jobs-ui over the management API.
   It shows queues, jobs, workers, throughput and live events, and lets you retry or remove jobs and pause workers.
 

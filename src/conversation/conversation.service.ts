@@ -205,13 +205,36 @@ export class ConversationService {
 
   /** Ends a user's session, waiting for any message of theirs still being handled. Answers whether one was live. */
   endSession(waId: string, reason: string): Promise<boolean> {
+    return this.mutex.run(waId, () => this.end(waId, reason));
+  }
+
+  /**
+   * Deletes a user's dummy account and ends their session, so their next message
+   * starts onboarding again (with the same BVN, if they like). The message log
+   * stays. Waits for any message of theirs still being handled. An
+   * account from a real integration is refused.
+   */
+  clearUser(
+    waId: string,
+    reason: string,
+  ): Promise<"cleared" | "missing" | "refused"> {
     return this.mutex.run(waId, async () => {
-      const key = sessionKey(waId);
-      const live = (await this.sessions.get(key)) !== undefined;
-      await this.sessions.delete(key);
-      await this.log.markEnded(waId, reason);
-      return live;
+      if (!(await this.users.deleteDummy(waId)))
+        return (await this.users.findByWaId(waId)) ? "refused" : "missing";
+      await this.end(waId, reason);
+      return "cleared";
     });
+  }
+
+  /** Call it inside the user's lock. A form still open stops working with the session. */
+  private async end(waId: string, reason: string): Promise<boolean> {
+    const key = sessionKey(waId);
+    const session = await this.sessions.get(key);
+    if (session && "flowToken" in session && session.flowToken)
+      await this.sessions.delete(flowKey(session.flowToken));
+    await this.sessions.delete(key);
+    await this.log.markEnded(waId, reason);
+    return session !== undefined;
   }
 
   /** What a Flow token points at, while its form may still be used. */

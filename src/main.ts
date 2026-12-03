@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { BunHttpAdapter } from "@kingsleyweb/bun-nest";
 import { type INestApplication, Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { ADMIN_UI_DIR } from "./admin/admin.module";
+import { ADMIN_UI_DIR } from "./admin/admin-page.controller";
 import { AppModule } from "./app.module";
 import { adapterRef } from "./dev/ui-document";
 import { type AppConfig, loadConfig } from "./config";

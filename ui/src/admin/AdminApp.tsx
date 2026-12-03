@@ -1,11 +1,6 @@
-import {
-  type FormEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { adminApi, problemText } from "./api";
+import { ConfirmDialog, Dialog } from "./Dialog";
 import type {
   MeResponse,
   SessionDetail,
@@ -85,10 +80,8 @@ function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
         setErrors({
           form: problemText(r.error, `Sign-in failed (${r.status}).`),
         });
-    } catch (error) {
-      setErrors({
-        form: `Couldn't reach the server (${error instanceof Error ? error.message : String(error)}).`,
-      });
+    } catch {
+      setErrors({ form: UNREACHABLE });
     } finally {
       setBusy(false);
     }
@@ -177,10 +170,8 @@ function Dashboard({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
       } else if (r.status === 401) onSignedOut();
       else
         setError(problemText(r.error, `Couldn't load sessions (${r.status}).`));
-    } catch (e) {
-      setError(
-        `Couldn't reach the server (${e instanceof Error ? e.message : String(e)}).`,
-      );
+    } catch {
+      setError(UNREACHABLE);
     }
   }, [filters, page, onSignedOut]);
 
@@ -199,6 +190,9 @@ function Dashboard({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   }
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const filtered = Boolean(
+    filters.source || filters.status || filters.search.trim(),
+  );
   const update = (patch: Partial<Filters>) => {
     setFilters((f) => ({ ...f, ...patch }));
     setPage(1);
@@ -230,50 +224,56 @@ function Dashboard({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
       </header>
 
       <main className="content">
-        {data && (
-          <section className="stats">
-            <Stat label="Active now" value={data.stats.active} tone="green" />
-            <Stat label="From WhatsApp" value={data.stats.whatsapp} />
-            <Stat label="From the simulator" value={data.stats.simulator} />
-            <Stat label="All conversations" value={data.stats.total} />
-          </section>
-        )}
+        <section className="stats">
+          <Stat label="Active now" value={data?.stats.active} tone="green" />
+          <Stat label="From WhatsApp" value={data?.stats.whatsapp} />
+          <Stat label="From the simulator" value={data?.stats.simulator} />
+          <Stat label="All conversations" value={data?.stats.total} />
+        </section>
 
         <section className="card">
           <div className="toolbar">
-            <input
-              className="search"
-              type="search"
-              placeholder="Search number or name"
-              value={filters.search}
-              onChange={(e) => update({ search: e.target.value })}
-              maxLength={100}
-            />
-            <select
-              value={filters.source}
-              onChange={(e) =>
-                update({ source: e.target.value as Filters["source"] })
-              }
-            >
-              <option value="">All sources</option>
-              <option value="whatsapp">WhatsApp</option>
-              <option value="simulator">Simulator</option>
-            </select>
-            <select
-              value={filters.status}
-              onChange={(e) =>
-                update({ status: e.target.value as Filters["status"] })
-              }
-            >
-              <option value="">Any status</option>
-              <option value="active">Active</option>
-              <option value="expired">Expired</option>
-              <option value="ended">Ended</option>
-            </select>
+            <label className="control search">
+              <span>Search</span>
+              <input
+                type="search"
+                placeholder="2348012345678 or Ada"
+                value={filters.search}
+                onChange={(e) => update({ search: e.target.value })}
+                maxLength={100}
+              />
+            </label>
+            <label className="control">
+              <span>Source</span>
+              <select
+                value={filters.source}
+                onChange={(e) =>
+                  update({ source: e.target.value as Filters["source"] })
+                }
+              >
+                <option value="">All sources</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="simulator">Simulator</option>
+              </select>
+            </label>
+            <label className="control">
+              <span>Status</span>
+              <select
+                value={filters.status}
+                onChange={(e) =>
+                  update({ status: e.target.value as Filters["status"] })
+                }
+              >
+                <option value="">Any status</option>
+                <option value="active">Active</option>
+                <option value="expired">Expired</option>
+                <option value="ended">Ended</option>
+              </select>
+            </label>
             <span className="muted refresh">Refreshes every 5 s</span>
           </div>
 
-          {error && <p className="alert">{error}</p>}
+          {error && <Problem text={error} onRetry={refresh} />}
 
           <div className="table-wrap">
             <table>
@@ -291,35 +291,63 @@ function Dashboard({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
               </thead>
               <tbody>
                 {data?.sessions.map((s) => (
-                  <tr
-                    key={s.waId}
-                    onClick={() => setSelected(s.waId)}
-                    className={selected === s.waId ? "selected" : ""}
-                  >
-                    <td className="mono">+{s.waId}</td>
-                    <td>{s.profileName ?? <span className="muted">—</span>}</td>
-                    <td>
-                      <span className={`badge source-${s.source}`}>
-                        {s.source}
-                      </span>
+                  <tr key={s.waId} onClick={() => setSelected(s.waId)}>
+                    <td data-label="Number">
+                      <button className="row-link mono">+{s.waId}</button>
                     </td>
-                    <td>
+                    <td data-label="Name">
+                      {s.profileName ?? <span className="muted">—</span>}
+                    </td>
+                    <td data-label="Source">
+                      <SourceBadge source={s.source} />
+                    </td>
+                    <td data-label="Status">
                       <span className={`badge status-${s.status}`}>
                         {s.status}
                       </span>
                     </td>
-                    <td className="mono">
-                      {s.step ?? <span className="muted">—</span>}
+                    <td data-label="Step">{stepName(s.step)}</td>
+                    <td data-label="Onboarded">{s.onboarded ? "Yes" : "No"}</td>
+                    <td data-label="Messages" className="num">
+                      {s.messageCount}
                     </td>
-                    <td>{s.onboarded ? "Yes" : "No"}</td>
-                    <td className="num">{s.messageCount}</td>
-                    <td title={s.lastActivityAt}>{ago(s.lastActivityAt)}</td>
+                    <td data-label="Last activity" title={s.lastActivityAt}>
+                      {ago(s.lastActivityAt)}
+                    </td>
                   </tr>
                 ))}
+                {!data &&
+                  !error &&
+                  Array.from({ length: 6 }, (_, i) => (
+                    <tr key={i} className="placeholder" aria-hidden="true">
+                      {Array.from({ length: 8 }, (_, cell) => (
+                        <td key={cell}>
+                          <span className="skeleton" />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
                 {data && data.sessions.length === 0 && (
-                  <tr>
+                  <tr className="placeholder">
                     <td colSpan={8} className="empty">
-                      No conversations match.
+                      {filtered ? (
+                        <>
+                          <p>No conversations match these filters.</p>
+                          <button
+                            className="button ghost"
+                            onClick={() =>
+                              update({ source: "", status: "", search: "" })
+                            }
+                          >
+                            Clear filters
+                          </button>
+                        </>
+                      ) : (
+                        <p>
+                          No conversations yet. Each number that messages the
+                          bot appears here.
+                        </p>
+                      )}
                     </td>
                   </tr>
                 )}
@@ -351,6 +379,7 @@ function Dashboard({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
 
       {selected && (
         <SessionDrawer
+          key={selected}
           waId={selected}
           onClose={closeDrawer}
           onChanged={refresh}
@@ -367,13 +396,15 @@ function Stat({
   tone,
 }: {
   label: string;
-  value: number;
+  value: number | undefined;
   tone?: "green";
 }) {
   return (
     <div className={`card stat ${tone ?? ""}`}>
       <span className="muted">{label}</span>
-      <strong>{value.toLocaleString()}</strong>
+      <strong>
+        {value?.toLocaleString() ?? <span className="skeleton" />}
+      </strong>
     </div>
   );
 }
@@ -393,28 +424,26 @@ function SessionDrawer({
 }) {
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"reset" | "clear" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const r = await adminApi.get("/admin/api/sessions/:waId", {
-      params: { waId },
-    });
-    if (r.ok) setDetail(r.data);
-    else if (r.status === 401) onSignedOut();
-    else
-      setError(
-        problemText(r.error, `Couldn't load the session (${r.status}).`),
-      );
+    try {
+      const r = await adminApi.get("/admin/api/sessions/:waId", {
+        params: { waId },
+      });
+      if (r.ok) {
+        setDetail(r.data);
+        setError(null);
+      } else if (r.status === 401) onSignedOut();
+      else
+        setError(
+          problemText(r.error, `Couldn't load the session (${r.status}).`),
+        );
+    } catch {
+      setError(UNREACHABLE);
+    }
   }, [waId, onSignedOut]);
-
-  useEffect(() => {
-    // A different session: start from a clean drawer.
-    setDetail(null);
-    setConfirming(false);
-    setNotice(null);
-    setError(null);
-  }, [waId]);
 
   useEffect(() => {
     void load();
@@ -422,181 +451,272 @@ function SessionDrawer({
     return () => clearInterval(timer);
   }, [load]);
 
-  // The latest onClose, so the key listener isn't re-bound on every parent render.
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) =>
-      e.key === "Escape" && closeRef.current();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  async function done(message: string): Promise<null> {
+    setNotice(message);
+    onChanged();
+    await load();
+    return null;
+  }
 
-  async function reset() {
-    const r = await adminApi.post("/admin/api/sessions/:waId/reset", {
-      params: { waId },
-    });
-    setConfirming(false);
-    if (r.ok) {
-      setNotice(
+  async function reset(): Promise<string | null> {
+    try {
+      const r = await adminApi.post("/admin/api/sessions/:waId/reset", {
+        params: { waId },
+      });
+      if (!r.ok) return problemText(r.error, `Reset failed (${r.status}).`);
+      return await done(
         r.data.wasLive
-          ? "Session reset: the next message starts from the welcome."
+          ? "Session reset. Their next message starts from the welcome."
           : "There was no live session; it is marked ended.",
       );
-      onChanged();
-      void load();
-    } else setError(problemText(r.error, `Reset failed (${r.status}).`));
+    } catch {
+      return UNREACHABLE;
+    }
+  }
+
+  async function clearUser(): Promise<string | null> {
+    try {
+      const r = await adminApi.delete("/admin/api/users/:waId", {
+        params: { waId },
+      });
+      if (!r.ok)
+        return problemText(
+          r.error,
+          `Couldn't clear the user record (${r.status}).`,
+        );
+      return await done(
+        "User record cleared. Their next message starts onboarding.",
+      );
+    } catch {
+      return UNREACHABLE;
+    }
   }
 
   const s = detail?.session;
+  const user = detail?.user;
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <aside
-        className="drawer"
-        onClick={(e) => e.stopPropagation()}
-        aria-label={`Session +${waId}`}
-      >
-        <header className="drawer-head">
-          <div>
-            <h2 className="mono">+{waId}</h2>
-            {s && (
-              <p className="muted">
-                {s.profileName ?? "No profile name"} ·{" "}
-                <span className={`badge source-${s.source}`}>{s.source}</span>{" "}
-                <span className={`badge status-${s.status}`}>{s.status}</span>
+    <>
+      <Dialog className="drawer" label={`Session +${waId}`} onClosed={onClose}>
+        {(close) => (
+          <>
+            <header className="drawer-head">
+              <div>
+                <h2 className="mono">+{waId}</h2>
+                {s && (
+                  <p className="muted">
+                    {s.profileName ?? "No profile name"}{" "}
+                    <SourceBadge source={s.source} />{" "}
+                    <span className={`badge status-${s.status}`}>
+                      {s.status}
+                    </span>
+                  </p>
+                )}
+              </div>
+              <button
+                className="button ghost"
+                onClick={close}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </header>
+
+            {error && <Problem text={error} onRetry={() => void load()} />}
+            {notice && (
+              <p className="notice" role="status">
+                {notice}
               </p>
             )}
-          </div>
-          <button className="button ghost" onClick={onClose} aria-label="Close">
-            ✕
-          </button>
-        </header>
+            {!detail && !error && <DrawerSkeleton />}
 
-        {error && <p className="alert">{error}</p>}
-        {notice && <p className="notice">{notice}</p>}
-        {!detail && !error && <p className="muted">Loading…</p>}
+            {detail && s && (
+              <>
+                <section className="facts">
+                  <Fact label="Step" value={stepName(s.step)} />
+                  <Fact label="Started" value={formatTime(s.startedAt)} />
+                  <Fact
+                    label="Last activity"
+                    value={formatTime(s.lastActivityAt)}
+                  />
+                  <Fact
+                    label="Expires"
+                    value={s.expiresAt ? formatTime(s.expiresAt) : "—"}
+                  />
+                  <Fact label="Messages" value={String(s.messageCount)} />
+                  <Fact
+                    label="Business number id"
+                    value={s.phoneNumberId ?? "— (simulator)"}
+                    mono
+                  />
+                  {s.endedAt && (
+                    <Fact
+                      label="Ended"
+                      value={`${formatTime(s.endedAt)} · ${s.endReason ?? ""}`}
+                    />
+                  )}
+                </section>
 
-        {detail && s && (
-          <>
-            <section className="facts">
-              <Fact label="Step" value={s.step ?? "—"} mono />
-              <Fact label="Started" value={formatTime(s.startedAt)} />
-              <Fact
-                label="Last activity"
-                value={formatTime(s.lastActivityAt)}
-              />
-              <Fact
-                label="Expires"
-                value={s.expiresAt ? formatTime(s.expiresAt) : "—"}
-              />
-              <Fact label="Messages" value={String(s.messageCount)} />
-              <Fact
-                label="Business number id"
-                value={s.phoneNumberId ?? "— (simulator)"}
-                mono
-              />
-              {s.endedAt && (
-                <Fact
-                  label="Ended"
-                  value={`${formatTime(s.endedAt)} · ${s.endReason ?? ""}`}
-                />
-              )}
-            </section>
-
-            <div className="actions">
-              {confirming ? (
-                <>
-                  <span>End this conversation now?</span>
+                <div className="actions">
                   <button
-                    className="button danger"
-                    onClick={() => void reset()}
+                    className="button danger-outline"
+                    onClick={() => setConfirming("reset")}
+                    disabled={s.status !== "active"}
                   >
-                    Yes, reset
+                    Reset session
                   </button>
-                  <button
-                    className="button ghost"
-                    onClick={() => setConfirming(false)}
-                  >
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <button
-                  className="button danger-outline"
-                  onClick={() => setConfirming(true)}
-                  disabled={s.status !== "active"}
-                >
-                  Reset session
-                </button>
-              )}
-            </div>
+                </div>
 
-            <h3>Live state</h3>
-            {detail.state ? (
-              <pre className="json">
-                {JSON.stringify(detail.state, null, 2)}
-              </pre>
-            ) : (
-              <p className="muted">No live session.</p>
-            )}
+                <h3>Live state</h3>
+                {detail.state ? (
+                  <pre className="json">
+                    {JSON.stringify(detail.state, null, 2)}
+                  </pre>
+                ) : (
+                  <p className="muted">No live session.</p>
+                )}
 
-            <h3>Account</h3>
-            {detail.user ? (
-              <section className="facts">
-                <Fact label="Name" value={detail.user.name ?? "—"} />
-                <Fact label="BVN" value={detail.user.bvn} mono />
-                <Fact label="Date of birth" value={detail.user.dateOfBirth} />
-                <Fact
-                  label="Wallet"
-                  value={naira(detail.user.walletBalanceKobo)}
-                />
-                <Fact
-                  label="Holdings"
-                  value={
-                    detail.user.holdings
-                      .map((h) => `${h.productCode} ${naira(h.balanceKobo)}`)
-                      .join(" · ") || "—"
-                  }
-                />
-                <Fact
-                  label="Onboarded"
-                  value={formatTime(detail.user.createdAt)}
-                />
-              </section>
-            ) : (
-              <p className="muted">Not onboarded.</p>
-            )}
-
-            <h3>Messages</h3>
-            <ol className="events">
-              {detail.events.map((e) => (
-                <li key={e.id} className={`event ${e.direction}`}>
-                  <div className="event-meta">
-                    <span>
-                      {e.direction === "in"
-                        ? e.kind === "flow"
-                          ? "User · form"
-                          : "User"
-                        : `Bot · ${e.kind}`}
-                    </span>
-                    <span className="mono">
-                      {e.stepBefore ?? "∅"} → {e.stepAfter ?? "∅"}
-                    </span>
-                    <span>{formatTime(e.at)}</span>
-                  </div>
-                  <div className="event-text">
-                    {e.text || <span className="muted">(empty)</span>}
-                    {e.choiceId && (
-                      <span className="choice mono"> [{e.choiceId}]</span>
+                <h3>Account</h3>
+                {user ? (
+                  <>
+                    <section className="facts">
+                      <Fact label="Name" value={user.name ?? "—"} />
+                      <Fact label="BVN" value={user.bvn} mono />
+                      <Fact label="Date of birth" value={user.dateOfBirth} />
+                      <Fact
+                        label="Wallet"
+                        value={naira(user.walletBalanceKobo)}
+                      />
+                      <Fact
+                        label="Holdings"
+                        value={
+                          user.holdings
+                            .map((h) => `${h.title}: ${naira(h.balanceKobo)}`)
+                            .join("\n") || "—"
+                        }
+                      />
+                      <Fact
+                        label="Onboarded"
+                        value={formatTime(user.createdAt)}
+                      />
+                    </section>
+                    {user.isDummy && (
+                      <div className="actions">
+                        <button
+                          className="button danger-outline"
+                          onClick={() => setConfirming("clear")}
+                        >
+                          Clear user record
+                        </button>
+                      </div>
                     )}
-                  </div>
-                </li>
-              ))}
-            </ol>
+                  </>
+                ) : (
+                  <p className="muted">
+                    No user record. One is created when they finish onboarding.
+                  </p>
+                )}
+
+                <h3>Messages</h3>
+                <ol className="events">
+                  {detail.events.map((e) => (
+                    <li key={e.id} className={`event ${e.direction}`}>
+                      <div className="event-meta">
+                        <span>
+                          {e.direction === "in"
+                            ? e.kind === "flow"
+                              ? "User · form"
+                              : "User"
+                            : `Bot · ${e.kind}`}
+                        </span>
+                        <span>
+                          {e.stepBefore ? stepName(e.stepBefore) : "Start"} →{" "}
+                          {e.stepAfter ? stepName(e.stepAfter) : "End"}
+                        </span>
+                        <span>{formatTime(e.at)}</span>
+                      </div>
+                      <div className="event-text">
+                        {e.text || <span className="muted">(empty)</span>}
+                        {e.choiceId && (
+                          <span className="choice mono"> [{e.choiceId}]</span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
           </>
         )}
-      </aside>
+      </Dialog>
+
+      {confirming === "reset" && (
+        <ConfirmDialog
+          title="Reset this session?"
+          confirm="Reset session"
+          busy="Resetting…"
+          cancel="Cancel"
+          run={reset}
+          onClosed={() => setConfirming(null)}
+        >
+          <p>
+            This ends the conversation now. Their account isn't affected, and
+            their next message starts from the welcome.
+          </p>
+        </ConfirmDialog>
+      )}
+      {confirming === "clear" && (
+        <ConfirmDialog
+          title="Clear this user record?"
+          confirm="Clear user record"
+          busy="Clearing…"
+          cancel="Cancel"
+          run={clearUser}
+          onClosed={() => setConfirming(null)}
+        >
+          <p>
+            This permanently deletes the InvestNow account of{" "}
+            <strong>+{waId}</strong>: their details and PIN, wallet, investments
+            and transaction history. You can't undo it.
+          </p>
+          <p>
+            Their next message starts onboarding again. The message log stays
+            here.
+          </p>
+        </ConfirmDialog>
+      )}
+    </>
+  );
+}
+
+function DrawerSkeleton() {
+  return (
+    <section className="facts" aria-label="Loading the session">
+      {Array.from({ length: 12 }, (_, i) => (
+        <div key={i} className="fact">
+          <span className="skeleton short" />
+          <span className="skeleton" />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Problem({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <div className="alert" role="alert">
+      <span>{text}</span>
+      <button className="button ghost" onClick={onRetry}>
+        Try again
+      </button>
     </div>
+  );
+}
+
+function SourceBadge({ source }: { source: SessionSummary["source"] }) {
+  return (
+    <span className={`badge source-${source}`}>
+      {source === "whatsapp" ? "WhatsApp" : "Simulator"}
+    </span>
   );
 }
 
@@ -624,6 +744,19 @@ const NAIRA = new Intl.NumberFormat("en-NG", {
   currency: "NGN",
 });
 const naira = (kobo: number) => NAIRA.format(kobo / 100);
+/** A state machine step in words: "ask_bvn" is "Ask BVN". */
+function stepName(step: string | null): string {
+  if (!step) return "—";
+  const words = step
+    .replaceAll("_", " ")
+    .replace(/\bdob\b/, "date of birth")
+    .replace(/\b(bvn|pin)\b/g, (w) => w.toUpperCase());
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+const UNREACHABLE =
+  "Couldn't reach the server. Check your connection and try again.";
+
 const formatTime = (iso: string) => new Date(iso).toLocaleString();
 
 function ago(iso: string): string {

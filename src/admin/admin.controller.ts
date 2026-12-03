@@ -7,18 +7,17 @@ import {
   ValidQuery,
 } from "@kingsleyweb/bun-nest";
 import {
-  type CanActivate,
   Controller,
-  type ExecutionContext,
+  Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   Inject,
-  Injectable,
+  Logger,
   NotFoundException,
   Post,
   Req,
   Res,
-  UnauthorizedException,
   UseGuards,
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
@@ -26,9 +25,11 @@ import { APP_CONFIG, type AppConfig } from "../config";
 import { ConversationService } from "../conversation/conversation.service";
 import { clientIp } from "../security/client-ip";
 import { maskBvn } from "../conversation/parsers";
+import { productTitle } from "../conversation/products";
 import { SessionsRepository } from "../database/sessions.repository";
 import { UsersRepository } from "../database/users.repository";
 import { AdminAuthService } from "./admin-auth.service";
+import { AdminGuard } from "./admin.guard";
 import type { SessionRecord } from "../database/sessions.interface";
 import type {
   AdminRequest,
@@ -53,20 +54,6 @@ import {
 } from "./admin.dto";
 import type { Session } from "../conversation/conversation.interface";
 
-/** Lets a request through only with a live admin session cookie. */
-@Injectable()
-export class AdminGuard implements CanActivate {
-  constructor(private readonly auth: AdminAuthService) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const req = context.switchToHttp().getRequest<AdminRequest>();
-    const admin = await this.auth.authenticate(req);
-    if (!admin) throw new UnauthorizedException("Sign in to continue.");
-    req.admin = admin;
-    return true;
-  }
-}
-
 function toMe(session: AdminSession): MeResponse {
   return {
     admin: {
@@ -90,6 +77,8 @@ function redactState(state: Session): Record<string, unknown> {
 @Controller("admin/api")
 @Describe({ tags: ["admin"] })
 export class AdminController {
+  private readonly logger = new Logger(AdminController.name);
+
   constructor(
     private readonly auth: AdminAuthService,
     private readonly sessions: SessionsRepository,
@@ -220,8 +209,12 @@ export class AdminController {
             bvn: maskBvn(user.bvn),
             dateOfBirth: user.dateOfBirth,
             walletBalanceKobo: user.walletBalanceKobo,
+            isDummy: user.isDummy,
             createdAt: user.createdAt,
-            holdings: await this.users.holdings(user.id),
+            holdings: (await this.users.holdings(user.id)).map((h) => ({
+              ...h,
+              title: productTitle(h.productCode),
+            })),
           }
         : null,
       events,
@@ -254,6 +247,38 @@ export class AdminController {
       `reset by admin ${req.admin!.username}`,
     );
     return { wasLive };
+  }
+
+  @Delete("users/:waId")
+  @UseGuards(AdminGuard)
+  @Validate({
+    params: WaIdParamsDto,
+    responses: {
+      200: OkResponseDto,
+      400: ProblemResponseDto,
+      401: ProblemResponseDto,
+      403: ProblemResponseDto,
+      404: ProblemResponseDto,
+      429: ProblemResponseDto,
+    },
+  })
+  @Describe({
+    operationId: "adminClearUser",
+    summary:
+      "Delete a user's dummy account, money and transactions: their next message starts onboarding again",
+  })
+  async clearUser(
+    @ValidParams() params: { waId: string },
+    @Req() req: AdminRequest,
+  ): Promise<{ ok: true }> {
+    const reason = `user record cleared by admin ${req.admin!.username}`;
+    const outcome = await this.conversation.clearUser(params.waId, reason);
+    if (outcome === "missing")
+      throw new NotFoundException("This number has no user record.");
+    if (outcome === "refused")
+      throw new ForbiddenException("Only a dummy account can be cleared.");
+    this.logger.log(`${params.waId}: ${reason}`);
+    return { ok: true };
   }
 
   /** A record with its status; an active one's step read live from the session store. */

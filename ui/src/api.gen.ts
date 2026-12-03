@@ -4,7 +4,7 @@
  * `manifest` it takes. Do not edit; regenerate it, and run the same command
  * with `--check` in CI.
  *
- * typesHash: 48878dfebedee241
+ * typesHash: 096d22b9be9cb674
  */
 import type { RouteManifest } from "@kingsleyweb/bun-client";
 
@@ -12,7 +12,7 @@ import type { RouteManifest } from "@kingsleyweb/bun-client";
  * The documents' hash, as the header records it: the `buster` of a
  * persisted query cache (`@kingsleyweb/bun-client/persist`).
  */
-export const typesHash = "48878dfebedee241";
+export const typesHash = "096d22b9be9cb674";
 
 export interface Routes {
   /** Sign in with an email or username and a password */
@@ -177,9 +177,11 @@ export interface Routes {
           bvn: string;
           dateOfBirth: string;
           walletBalanceKobo: number;
+          isDummy: boolean;
           createdAt: string;
           holdings: {
             productCode: string;
+            title: string;
             balanceKobo: number;
           }[];
         } | null;
@@ -225,6 +227,46 @@ export interface Routes {
         error?: string;
       };
       404: {
+        statusCode: number;
+        message: string | string[];
+        error?: string;
+      };
+    };
+  };
+  /** Delete a user's dummy account, money and transactions: their next message starts onboarding again */
+  "DELETE /admin/api/users/:waId": {
+    operationId: "adminClearUser";
+    params: {
+      waId: string;
+    };
+    query: Record<never, never>;
+    headers: Record<never, never>;
+    body: undefined;
+    responses: {
+      200: {
+        ok: true;
+      };
+      400: {
+        statusCode: number;
+        message: string | string[];
+        error?: string;
+      };
+      401: {
+        statusCode: number;
+        message: string | string[];
+        error?: string;
+      };
+      403: {
+        statusCode: number;
+        message: string | string[];
+        error?: string;
+      };
+      404: {
+        statusCode: number;
+        message: string | string[];
+        error?: string;
+      };
+      429: {
         statusCode: number;
         message: string | string[];
         error?: string;
@@ -591,6 +633,10 @@ export const manifest = {
   "POST /admin/api/sessions/:waId/reset": {
     operationId: "adminResetSession",
     statuses: [200, 401, 404],
+  },
+  "DELETE /admin/api/users/:waId": {
+    operationId: "adminClearUser",
+    statuses: [200, 400, 401, 403, 404, 429],
   },
   "GET /dev/conversations/:waId": {
     operationId: "conversation",

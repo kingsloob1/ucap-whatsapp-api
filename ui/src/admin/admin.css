@@ -31,6 +31,15 @@
   box-sizing: border-box;
 }
 
+/* The page behind an open dialog doesn't scroll, or shift as its scrollbar goes. */
+html {
+  scrollbar-gutter: stable;
+
+  &:has(dialog[open]) {
+    overflow: hidden;
+  }
+}
+
 body {
   margin: 0;
 }
@@ -44,9 +53,7 @@ h3 {
 h3 {
   margin: 1.25rem 0 0.5rem;
   font-size: 0.85rem;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: var(--text);
 }
 
 .muted {
@@ -75,9 +82,18 @@ h3 {
   font: inherit;
   border: 1px solid transparent;
   border-radius: 8px;
+  min-height: 40px;
   padding: 0.55rem 1rem;
   cursor: pointer;
   font-weight: 600;
+  transition:
+    background-color 0.15s,
+    opacity 0.15s;
+
+  &:focus-visible {
+    outline: 3px solid rgb(18 140 126 / 45%);
+    outline-offset: 2px;
+  }
 
   &:disabled {
     opacity: 0.5;
@@ -106,12 +122,20 @@ h3 {
   &.danger {
     background: var(--red);
     color: white;
+
+    &:hover:not(:disabled) {
+      background: #a51f1f;
+    }
   }
 
   &.danger-outline {
     background: transparent;
     border-color: var(--red);
     color: var(--red);
+
+    &:hover:not(:disabled) {
+      background: #fdecea;
+    }
   }
 }
 
@@ -121,6 +145,18 @@ h3 {
   border-radius: 8px;
   background: #fdecea;
   color: var(--red);
+  animation: appear 0.18s ease-out;
+
+  &:has(.button) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .toolbar + & {
+    margin-inline: 1rem;
+  }
 }
 
 .notice {
@@ -128,7 +164,36 @@ h3 {
   padding: 0.6rem 0.8rem;
   border-radius: 8px;
   background: #e8f5e9;
-  color: var(--green);
+  color: #17692f;
+  animation: appear 0.18s ease-out;
+}
+
+/* A line of text still loading. */
+.skeleton {
+  display: inline-block;
+  width: 100%;
+  min-width: 3rem;
+  height: 1em;
+  border-radius: 4px;
+  background: var(--line);
+  vertical-align: middle;
+  animation: pulse 1.2s ease-in-out infinite alternate;
+
+  &.short {
+    width: 50%;
+  }
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }
 
 .brand {
@@ -273,8 +338,13 @@ h3 {
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(4, 1fr);
   gap: 1rem;
+
+  @media (width <= 700px) {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.75rem;
+  }
 
   & .stat {
     display: flex;
@@ -295,27 +365,55 @@ h3 {
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
   padding: 1rem;
   border-bottom: 1px solid var(--line);
 
-  & input,
-  & select {
-    font: inherit;
-    padding: 0.5rem 0.65rem;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: white;
+  & .control {
+    display: flex;
+    flex: 1 1 130px;
+    flex-direction: column;
+    gap: 0.3rem;
+
+    & > span {
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
   }
 
   & .search {
-    flex: 1 1 220px;
+    flex: 4 1 260px;
   }
 
   & .refresh {
-    margin-left: auto;
+    align-self: flex-end;
     font-size: 0.8rem;
+    line-height: 40px;
+
+    @media (width <= 700px) {
+      line-height: 1;
+    }
+  }
+
+  & input,
+  & select {
+    width: 100%;
+    min-height: 40px;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid #c9d2db;
+    border-radius: 8px;
+    background: white;
+    color: inherit;
+    font: inherit;
+
+    &:hover {
+      border-color: var(--muted);
+    }
+
+    &:focus-visible {
+      border-color: var(--brand-2);
+      outline: 3px solid rgb(18 140 126 / 25%);
+    }
   }
 }
 
@@ -333,13 +431,15 @@ table {
     border-bottom: 1px solid var(--line);
     text-align: left;
     white-space: nowrap;
+
+    @media (width <= 900px) {
+      padding-inline: 0.6rem;
+    }
   }
 
   & th {
     font-size: 0.78rem;
     color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
   }
 
   & .num {
@@ -353,8 +453,24 @@ table {
       background: #f7f9fb;
     }
 
-    &.selected {
-      background: #e8f4f2;
+    &.placeholder {
+      cursor: default;
+      background: none;
+    }
+  }
+
+  & .row-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    cursor: pointer;
+
+    &:focus-visible {
+      border-radius: 4px;
+      outline: 3px solid rgb(18 140 126 / 45%);
+      outline-offset: 2px;
     }
   }
 
@@ -362,7 +478,58 @@ table {
     padding: 2rem;
     text-align: center;
     color: var(--muted);
-    cursor: default;
+    white-space: normal;
+
+    & p {
+      margin: 0 0 0.75rem;
+    }
+  }
+
+  /* On a phone, each row is a card. */
+  @media (width <= 700px) {
+    & thead {
+      display: none;
+    }
+
+    &,
+    & tbody,
+    & tr,
+    & td {
+      display: block;
+    }
+
+    & tbody tr {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--line);
+    }
+
+    & td {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.2rem 0;
+      border: 0;
+      white-space: normal;
+
+      &::before {
+        content: attr(data-label);
+        color: var(--muted);
+      }
+
+      &:first-child::before,
+      .placeholder &::before {
+        content: none;
+      }
+    }
+
+    & td:first-child {
+      font-weight: 700;
+    }
+
+    & td.empty {
+      display: block;
+      font-weight: 400;
+    }
   }
 }
 
@@ -404,29 +571,78 @@ table {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem;
   padding: 0.75rem 1rem;
+  text-align: center;
+
+  & .button {
+    flex: none;
+  }
 }
 
 /* --------------------------------------------------------------- drawer */
 
-.drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: flex;
-  justify-content: flex-end;
-  background: rgb(15 23 42 / 35%);
+dialog {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: white;
+  opacity: 0;
+  transition:
+    opacity 0.2s ease-out,
+    transform 0.2s ease-out,
+    display 0.2s allow-discrete,
+    overlay 0.2s allow-discrete;
+
+  &::backdrop {
+    background: rgb(15 23 42 / 40%);
+    opacity: 0;
+    transition:
+      opacity 0.2s ease-out,
+      display 0.2s allow-discrete,
+      overlay 0.2s allow-discrete;
+  }
+
+  &[open],
+  &[open]::backdrop {
+    opacity: 1;
+  }
+
+  &[open] {
+    transform: none;
+  }
+}
+
+@starting-style {
+  dialog[open],
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+
+  dialog.drawer[open] {
+    transform: translateX(32px);
+  }
+
+  dialog.confirm[open] {
+    transform: translateY(12px);
+  }
 }
 
 .drawer {
   width: min(640px, 100%);
-  height: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 0 0 auto;
   overflow-y: auto;
-  padding: 1.25rem 1.5rem 2rem;
-  background: white;
+  overscroll-behavior: contain;
   box-shadow: -8px 0 24px rgb(0 0 0 / 12%);
-  animation: slide 0.18s ease-out;
+  transform: translateX(32px);
+
+  & .dialog-body {
+    min-height: 100%;
+    padding: 1.25rem 1.5rem 2rem;
+  }
 
   & .drawer-head {
     display: flex;
@@ -440,23 +656,36 @@ table {
   }
 
   & .actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
     margin-top: 1rem;
   }
 }
 
-@keyframes slide {
-  from {
-    transform: translateX(24px);
-    opacity: 0;
+.confirm {
+  width: min(440px, calc(100% - 2rem));
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 25%);
+  transform: translateY(12px);
+
+  & .dialog-body {
+    padding: 1.5rem;
+  }
+
+  & p {
+    line-height: 1.5;
+  }
+
+  & .confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 1.5rem;
   }
 }
 
 .facts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
   gap: 0.75rem 1rem;
   margin-top: 1rem;
 
@@ -466,6 +695,7 @@ table {
     gap: 0.15rem;
     min-width: 0;
     overflow-wrap: anywhere;
+    white-space: pre-line;
 
     & .muted {
       font-size: 0.78rem;
@@ -523,5 +753,16 @@ table {
     & .choice {
       color: var(--muted);
     }
+  }
+}
+
+/* Movement goes; dialogs then open and close at once. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::backdrop {
+    animation: none !important;
+    transition: none !important;
   }
 }
