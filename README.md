@@ -43,21 +43,21 @@ It ships with:
 
 ## Stack
 
-| Piece                                                                                | What it does here                                                                                                                               |
-| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Bun** ≥ 1.4.4                                                                      | Runtime, package manager, test runner (`bun test`), type checker (`bun check`), linter (`bun lint`), formatter (`bun fmt`), bundler for the UIs |
-| **NestJS 12**                                                                        | Modules, controllers, guards, DI                                                                                                                |
-| [`@kingsleyweb/bun-nest`](https://www.npmjs.com/package/@kingsleyweb/bun-nest)       | Nest's HTTP adapter on `Bun.serve`; `@Validate` with zod DTOs; the cache and jobs modules; `DevTypesModule` (the live type sync)                |
-| [`@kingsleyweb/bun-cache`](https://www.npmjs.com/package/@kingsleyweb/bun-cache)     | Conversation sessions (SQLite driver, idle TTL), admin sessions, rate-limit counters                                                            |
-| [`@kingsleyweb/bun-jobs`](https://www.npmjs.com/package/@kingsleyweb/bun-jobs)       | The inbound and outbound message queues (SQLite) and their management API                                                                       |
-| [`@kingsleyweb/bun-jobs-ui`](https://www.npmjs.com/package/@kingsleyweb/bun-jobs-ui) | The queues dashboard at `/admin/jobs`                                                                                                           |
-| [`@kingsleyweb/bun-client`](https://www.npmjs.com/package/@kingsleyweb/bun-client)   | The UIs' typed HTTP client, regenerated from the API as it changes                                                                              |
-| `Bun.SQL` (SQLite)                                                                   | Users, products, transactions, admins, the session log                                                                                          |
-| Drizzle (`drizzle-orm`, `drizzle-kit`)                                               | The schema model and its timestamped SQL migrations                                                                                             |
-| `@nestjs/throttler`                                                                  | Rate limits (on a bun-cache storage)                                                                                                            |
-| `zod`                                                                                | DTOs: request, response and webhook schemas                                                                                                     |
-| `phone`                                                                              | Mobile-number validation (API and UI)                                                                                                           |
-| React 19                                                                             | The chat simulator and the admin UI                                                                                                             |
+| Piece                                                                              | What it does here                                                                                                                               |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bun** ≥ 1.4.4                                                                    | Runtime, package manager, test runner (`bun test`), type checker (`bun check`), linter (`bun lint`), formatter (`bun fmt`), bundler for the UIs |
+| **NestJS 12**                                                                      | Modules, controllers, guards, DI                                                                                                                |
+| [`@kingsleyweb/bun-nest`](https://www.npmjs.com/package/@kingsleyweb/bun-nest)     | Nest's HTTP adapter on `Bun.serve`; `@Validate` with zod DTOs; the cache and jobs modules; `DevTypesModule` (the live type sync)                |
+| [`@kingsleyweb/bun-cache`](https://www.npmjs.com/package/@kingsleyweb/bun-cache)   | Conversation sessions (SQLite driver, idle TTL), admin sessions, rate-limit counters                                                            |
+| [`@kingsleyweb/bun-jobs`](https://www.npmjs.com/package/@kingsleyweb/bun-jobs)     | The inbound and outbound message queues (SQLite) and their management API                                                                       |
+| [`@kingsleyweb/bun-ui`](https://www.npmjs.com/package/@kingsleyweb/bun-ui)         | The queues dashboard at `/admin/jobs`                                                                                                           |
+| [`@kingsleyweb/bun-client`](https://www.npmjs.com/package/@kingsleyweb/bun-client) | The UIs' typed HTTP client, regenerated from the API as it changes                                                                              |
+| `Bun.SQL` (SQLite)                                                                 | Users, products, transactions, admins, the session log                                                                                          |
+| Drizzle (`drizzle-orm`, `drizzle-kit`)                                             | The schema model and its timestamped SQL migrations                                                                                             |
+| `@nestjs/throttler`                                                                | Rate limits (on a bun-cache storage)                                                                                                            |
+| `zod`                                                                              | DTOs: request, response and webhook schemas                                                                                                     |
+| `phone`                                                                            | Mobile-number validation (API and UI)                                                                                                           |
+| React 19                                                                           | The chat simulator and the admin UI                                                                                                             |
 
 The `@kingsleyweb/*` packages are on `3.0.0-rc.0`, the release line that has the cache and jobs modules.
 
@@ -325,7 +325,7 @@ Everything is read from the environment (Bun loads `.env` automatically). See `.
 | `GET /admin/api/sessions/:waId`        | cookie                     | 120/min                 | Live state (secrets redacted), account, message log                                                                  |
 | `POST /admin/api/sessions/:waId/reset` | cookie                     | 120/min                 | Ends the conversation                                                                                                |
 | `DELETE /admin/api/users/:waId`        | cookie                     | 120/min                 | Deletes the number's dummy account, so it onboards again                                                             |
-| `GET /admin/jobs/`                     | cookie                     | 120/min                 | The bun-jobs-ui dashboard (redirects to sign-in)                                                                     |
+| `GET /admin/jobs/`                     | cookie                     | 120/min                 | The bun-ui jobs dashboard (redirects to sign-in)                                                                     |
 | `/admin/jobs-api/*`                    | cookie                     | 300/min                 | The bun-jobs management API (+ live-events WebSocket)                                                                |
 | `POST /dev/messages`                   | dev only                   | 60/min                  | Send a message as a WhatsApp user through the queues (`202`; replies are delivered to the simulator, never WhatsApp) |
 | `GET /dev/conversations/:waId`         | dev only                   | 120/min                 | The stored conversation (`after`, and `wait` up to 8 s for news)                                                     |
@@ -484,7 +484,7 @@ and calls `POST /dev/flows/exchange`.
     onboarding again. The same BVN can be used. The message log stays.
     Only dummy accounts (`users.is_dummy`) have it: an account from a real integration can't be
     cleared, here or from the simulator.
-- **Jobs dashboard:** `/admin/jobs`, the bun-jobs-ui over the management API.
+- **Jobs dashboard:** `/admin/jobs`, the bun-ui jobs dashboard over the management API.
   It shows queues, jobs, workers, throughput and live events, and lets you retry or remove jobs and pause workers.
 
 ---
@@ -553,14 +553,14 @@ dashboard are mounted below Nest's guards, so they get the same limits as middle
 **Also:**
 
 - Client IPs come from `CLIENT_IP_HEADER` when it is set and holds one address, otherwise from the
-  socket peer, or `TRUSTED_PROXIES` hops into `X-Forwarded-For`. bun-nest always parses
-  `X-Forwarded-For`, so these settings are what stop clients choosing their own IP. On Railway, set
+  socket peer, or `TRUSTED_PROXIES` hops into `X-Forwarded-For`. The server believes
+  `X-Forwarded-*` headers only when one of these is set, so clients can't choose their own IP. On Railway, set
   `CLIENT_IP_HEADER=x-real-ip`: its edge overwrites that header with the connecting client on every
   request, while `X-Forwarded-For` carries a varying number of CDN hops (counting them gave CDN
   addresses for every caller). Set it only behind such a proxy.
 - Request bodies are capped at 1 MB.
 - The admin page sends `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`
-  and `Cache-Control: no-store`, and bun-jobs-ui sets its own strict CSP. The jobs
+  and `Cache-Control: no-store`, and the jobs dashboard sets its own strict CSP. The jobs
   API refuses cross-site mutations and WebSocket upgrades.
 - PINs and admin passwords are stored as argon2id hashes. Admin session tokens
   are random 256-bit values stored only as SHA-256 hashes.

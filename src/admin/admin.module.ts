@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { memoryDriver, sqliteDriver } from "@kingsleyweb/bun-cache";
 import type { BunRequest, RouterHandler } from "@kingsleyweb/bun-common";
 import { BunJobs, type JobsApi } from "@kingsleyweb/bun-jobs";
-import { jobsUi } from "@kingsleyweb/bun-jobs-ui";
+import { jobsUi } from "@kingsleyweb/bun-ui/jobs";
 import { BunHttpAdapter } from "@kingsleyweb/bun-nest";
 import { BunCacheModule } from "@kingsleyweb/bun-nest/cache";
 import { BunJobsApiModule, InjectJobsApi } from "@kingsleyweb/bun-nest/jobs";
