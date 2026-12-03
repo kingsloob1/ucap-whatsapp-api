@@ -60,6 +60,20 @@ export const userProducts = sqliteTable(
   ],
 );
 
+/** The answers that let a user reset their PIN, as argon2id hashes. The questions are in security-questions.constants.ts. */
+export const securityAnswers = sqliteTable(
+  "security_answers",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    answerHash: text("answer_hash").notNull(),
+    createdAt: text("created_at").notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.question] })],
+);
+
 export const transactions = sqliteTable(
   "transactions",
   {

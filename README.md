@@ -145,7 +145,7 @@ stateDiagram-v2
   OnboardingPrompt --> OnboardingForm: Proceed (Flows on)
   OnboardingPrompt --> AskBVN: Proceed (chat steps)
   OnboardingPrompt --> [*]: Close
-  OnboardingForm --> Menu: form done, saved to investnow.db
+  OnboardingForm --> SecurityOffer: form done, saved to investnow.db
   OnboardingForm --> AskBVN: form refused, or TYPE
   AskBVN --> AskDOB: 11 digits from 22, not registered
   AskDOB --> SelectProducts: DD/MM/YYYY, 5 to 120
@@ -155,7 +155,16 @@ stateDiagram-v2
   ConfirmPIN --> Review: match
   Review --> EditAnswer: Edit BVN, date of birth, products or PIN
   EditAnswer --> Review: new value, or BACK
-  Review --> Menu: Confirm, saved to investnow.db
+  Review --> SecurityOffer: Confirm, saved to investnow.db
+  SecurityOffer --> Menu: Skip
+  SecurityOffer --> SecurityQuestions: Set up now
+  SecurityQuestions --> Menu: two questions answered
+  Menu --> Authorize: Security questions
+  Authorize --> SecurityQuestions: PIN ok
+  Menu --> ResetPIN: RESET PIN, at any step
+  ResetPIN --> NewPIN: BVN, date of birth and one answer match
+  ResetPIN --> Menu: 3 failed checks, locked for 24 hours
+  NewPIN --> Menu: confirmed, within 10 minutes
   Menu --> TransactionForm: Fund or Withdraw (Flows on)
   TransactionForm --> Menu: amount and PIN ok, or 3 wrong PINs
   TransactionForm --> FundAmount: form refused, or TYPE
@@ -213,7 +222,16 @@ stateDiagram-v2
     PIN (hidden), with **Confirm & create** and a row to change each answer (or reply `1`–`5`).
     An edit is validated like the original step and returns to the review; `BACK` keeps the current
     value. A new PIN is confirmed again. The account is created only on **Confirm & create**.
-- **Menu** (an interactive list, or reply `1`–`8`):
+- **Security questions (optional):** once the account is created, the user is offered two security
+  questions and told that they are what lets them reset a forgotten PIN. Each is chosen from a list, or
+  written by the user (**My own question**). **Skip** goes to the menu. They
+  can be set or changed later under **PIN & security**, with the PIN. Answers are compared without case,
+  accents, spaces or punctuation, and stored only as argon2id hashes.
+- **PIN reset:** **PIN & security → Reset PIN**, or reply `RESET PIN` (`forgot pin`) at any step. The BVN,
+  the date of birth and **one** of the user's security questions are checked together, so a refusal never
+  says which was wrong. Three failed checks lock PIN reset for 24 hours; a passed one leaves 10 minutes to
+  set the new PIN. A user with no security questions can't reset their PIN.
+- **Menu** (an interactive list, or reply `1`–`9`):
   - **Fund wallet**: amount, then PIN.
   - **Check balance**: PIN, then the wallet, each product and the total.
   - **Withdraw**: amount (up to the wallet balance), then PIN.
@@ -250,6 +268,7 @@ stateDiagram-v2
     and "Page 1 of 3" underneath (typed `next` / `previous` work too). The PIN is asked once; moving
     between pages doesn't ask again. From a page, a menu choice (`fund`, `2`, …) goes straight to it,
     and `CANCEL` returns to the menu.
+  - **PIN & security**: reset a forgotten PIN, or set security questions (with the PIN).
   - **Close session**.
 - **Amounts:** `5000`, `5,000`, `₦5,000.50`, `N5000` and `5k` all work; the range is ₦100 to ₦10,000,000.
 - **Privacy reminders:** when onboarding starts, on the account-ready message and after every
@@ -277,31 +296,31 @@ its way to your bank account"). Each transaction gets a reference and a row in
 
 Everything is read from the environment (Bun loads `.env` automatically). See `.env.example`.
 
-| Variable                                              | Default                                       | Meaning                                                                                                                                                             |
-| ----------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`                                                | `3000`                                        | HTTP port                                                                                                                                                           |
-| `HOST`                                                | `0.0.0.0`                                     | Bind address                                                                                                                                                        |
-| `NODE_ENV`                                            |                                               | `production` turns on the production checks below                                                                                                                   |
-| `TRUSTED_PROXIES`                                     | `0`                                           | Reverse-proxy hops whose `X-Forwarded-For` is trusted for client IPs. `0` uses the socket peer                                                                      |
-| `CLIENT_IP_HEADER`                                    |                                               | A header holding the client's address, set by a proxy that overwrites it on every request: `x-real-ip` on Railway. Wins over `TRUSTED_PROXIES` when it holds one IP |
-| `DATA_DIR`                                            | `./data`                                      | Where the SQLite files live (`:memory:` keeps everything in-process; the tests use it)                                                                              |
-| `SESSION_TTL_MS`                                      | `86400000` (24 h)                             | Idle time before a conversation resets                                                                                                                              |
-| `MIGRATE_ON_START`                                    | on outside production; on in the Docker image | Apply pending migrations at startup. Off: a pending migration refuses the start                                                                                     |
-| `ENABLE_DEV_ROUTES`                                   | on outside production                         | The simulator API, the chat UI at `/chat` and the dev type sync. Refused in production                                                                              |
-| `WHATSAPP_VERIFY_TOKEN`                               |                                               | The token Meta echoes when you register the webhook                                                                                                                 |
-| `WHATSAPP_APP_SECRET`                                 |                                               | Signs every delivery (`X-Hub-Signature-256`). Unset: signatures **not** checked (dev only)                                                                          |
-| `WHATSAPP_ACCESS_TOKEN`                               |                                               | Graph API token. Unset: dry-run                                                                                                                                     |
-| `WHATSAPP_PHONE_NUMBER_ID`                            |                                               | The business number replies are sent from, which deliveries must be for. Unset: dry-run                                                                             |
-| `WHATSAPP_BUSINESS_ACCOUNT_ID`                        |                                               | Deliveries for any other business account are ignored. Unset: any                                                                                                   |
-| `WEBHOOK_MAX_MESSAGE_AGE_SECONDS`                     | `86400`                                       | Older messages are dropped as stale or replayed                                                                                                                     |
-| `WHATSAPP_GRAPH_API_VERSION`                          | `v26.0`                                       | Graph API version replies are sent with (`v26.0` is the newest as of November 2026)                                                                                 |
-| `WHATSAPP_FLOW_PRIVATE_KEY`                           |                                               | The Flow endpoint's RSA private key (PEM; literal `\n` line breaks work). Required with any `WHATSAPP_FLOW_ID_*`. A secret                                          |
-| `WHATSAPP_FLOW_PRIVATE_KEY_PASSPHRASE`                |                                               | The key's passphrase, if it has one                                                                                                                                 |
-| `WHATSAPP_FLOW_ID_ONBOARDING`, `_PIN`, `_TRANSACTION` |                                               | Each Flow's id on Meta (`bun run flows sync` prints them). A Flow without one isn't offered on WhatsApp                                                             |
-| `WHATSAPP_FLOW_MODE`                                  | `published`                                   | `draft` sends Flows that aren't published yet, for testing                                                                                                          |
-| `SIMULATOR_FLOWS`                                     | on                                            | Offer the forms in the chat simulator, which renders them itself                                                                                                    |
-| `ADMIN_EMAIL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`     |                                               | When all three are set, this admin is created at startup (or has its password reset)                                                                                |
-| `ADMIN_SESSION_TTL_MS`                                | `28800000` (8 h)                              | How long an admin stays signed in                                                                                                                                   |
+| Variable                                                                         | Default                                       | Meaning                                                                                                                                                             |
+| -------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                                                           | `3000`                                        | HTTP port                                                                                                                                                           |
+| `HOST`                                                                           | `0.0.0.0`                                     | Bind address                                                                                                                                                        |
+| `NODE_ENV`                                                                       |                                               | `production` turns on the production checks below                                                                                                                   |
+| `TRUSTED_PROXIES`                                                                | `0`                                           | Reverse-proxy hops whose `X-Forwarded-For` is trusted for client IPs. `0` uses the socket peer                                                                      |
+| `CLIENT_IP_HEADER`                                                               |                                               | A header holding the client's address, set by a proxy that overwrites it on every request: `x-real-ip` on Railway. Wins over `TRUSTED_PROXIES` when it holds one IP |
+| `DATA_DIR`                                                                       | `./data`                                      | Where the SQLite files live (`:memory:` keeps everything in-process; the tests use it)                                                                              |
+| `SESSION_TTL_MS`                                                                 | `86400000` (24 h)                             | Idle time before a conversation resets                                                                                                                              |
+| `MIGRATE_ON_START`                                                               | on outside production; on in the Docker image | Apply pending migrations at startup. Off: a pending migration refuses the start                                                                                     |
+| `ENABLE_DEV_ROUTES`                                                              | on outside production                         | The simulator API, the chat UI at `/chat` and the dev type sync. Refused in production                                                                              |
+| `WHATSAPP_VERIFY_TOKEN`                                                          |                                               | The token Meta echoes when you register the webhook                                                                                                                 |
+| `WHATSAPP_APP_SECRET`                                                            |                                               | Signs every delivery (`X-Hub-Signature-256`). Unset: signatures **not** checked (dev only)                                                                          |
+| `WHATSAPP_ACCESS_TOKEN`                                                          |                                               | Graph API token. Unset: dry-run                                                                                                                                     |
+| `WHATSAPP_PHONE_NUMBER_ID`                                                       |                                               | The business number replies are sent from, which deliveries must be for. Unset: dry-run                                                                             |
+| `WHATSAPP_BUSINESS_ACCOUNT_ID`                                                   |                                               | Deliveries for any other business account are ignored. Unset: any                                                                                                   |
+| `WEBHOOK_MAX_MESSAGE_AGE_SECONDS`                                                | `86400`                                       | Older messages are dropped as stale or replayed                                                                                                                     |
+| `WHATSAPP_GRAPH_API_VERSION`                                                     | `v26.0`                                       | Graph API version replies are sent with (`v26.0` is the newest as of November 2026)                                                                                 |
+| `WHATSAPP_FLOW_PRIVATE_KEY`                                                      |                                               | The Flow endpoint's RSA private key (PEM; literal `\n` line breaks work). Required with any `WHATSAPP_FLOW_ID_*`. A secret                                          |
+| `WHATSAPP_FLOW_PRIVATE_KEY_PASSPHRASE`                                           |                                               | The key's passphrase, if it has one                                                                                                                                 |
+| `WHATSAPP_FLOW_ID_ONBOARDING`, `_PIN`, `_TRANSACTION`, `_SECURITY`, `_RESET_PIN` |                                               | Each Flow's id on Meta (`bun run flows sync` prints them). A Flow without one isn't offered on WhatsApp                                                             |
+| `WHATSAPP_FLOW_MODE`                                                             | `published`                                   | `draft` sends Flows that aren't published yet, for testing                                                                                                          |
+| `SIMULATOR_FLOWS`                                                                | on                                            | Offer the forms in the chat simulator, which renders them itself                                                                                                    |
+| `ADMIN_EMAIL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`                                |                                               | When all three are set, this admin is created at startup (or has its password reset)                                                                                |
+| `ADMIN_SESSION_TTL_MS`                                                           | `28800000` (8 h)                              | How long an admin stays signed in                                                                                                                                   |
 
 **In production** (`NODE_ENV=production`) the service refuses to start without
 `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN` and
@@ -401,6 +420,8 @@ defined in `src/flows/definitions.ts`:
 | `onboarding`  | BVN (masked) → date of birth (date picker) → products (checkboxes) → PIN and confirm (masked) → review | **Proceed** for a new user                                                                                                                      |
 | `transaction` | amount → PIN (masked)                                                                                  | **Fund wallet**, **Withdraw**                                                                                                                   |
 | `pin`         | PIN (masked)                                                                                           | **Check balance**, **My products**, **Transaction history**, **Buy products** after its confirmation, and a PIN after amounts typed in the chat |
+| `security`    | two security questions, each with its answer                                                           | **Set up now** at the end of onboarding, **Security questions** after the PIN                                                                   |
+| `reset_pin`   | BVN, date of birth and one security answer → new PIN and confirm (masked)                              | **Reset PIN**, or replying `RESET PIN`                                                                                                          |
 
 **How it works:**
 
@@ -443,7 +464,7 @@ bun run flows keys                     # .flow-keys/private.pem and public.pem (
 # set WHATSAPP_FLOW_PRIVATE_KEY to private.pem's contents (locally and on the server)
 bun run flows upload-key               # registers the public key on WHATSAPP_PHONE_NUMBER_ID
 bun run flows sync https://<host>/flows --app <meta app id>
-# set WHATSAPP_FLOW_ID_ONBOARDING / _PIN / _TRANSACTION to the ids it prints
+# set WHATSAPP_FLOW_ID_ONBOARDING / _PIN / _TRANSACTION / _SECURITY / _RESET_PIN to the ids it prints
 bun run flows status                   # validation errors and health of each Flow
 ```
 

@@ -520,6 +520,7 @@ button {
 .sheet {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: flex;
   align-items: flex-end;
   background: rgb(0 0 0 / 35%);
@@ -782,6 +783,12 @@ button {
   margin: 0;
   padding: 0;
   border: 0;
+
+  & small {
+    display: block;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
 
   & legend {
     margin-bottom: 0.3rem;

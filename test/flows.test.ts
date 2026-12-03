@@ -200,7 +200,7 @@ describe("onboarding in a Flow", () => {
     });
     expect(await Bun.password.verify("4826", user.pinHash)).toBe(true);
     await waitFor(
-      async () => (await conversation.session(waId))?.step === "menu",
+      async () => (await conversation.session(waId))?.step === "security_offer",
     );
     // The form can't be used again.
     expect((await exchange(token, "REVIEW", { confirm: "yes" })).status).toBe(
@@ -255,6 +255,109 @@ describe("onboarding in a Flow", () => {
     const replies = await say(other, "type");
     expect(replies[0]!.body).toContain("Step 1 of 4");
     expect((await conversation.session(other))?.step).toBe("ask_bvn");
+  });
+});
+
+describe("security questions and PIN reset in Flows", () => {
+  const waId = "2348051110001"; // onboarded above, PIN 4826
+
+  test("onboarding's last step opens the security questions form", async () => {
+    const token = formIn(await say(waId, tap("security:start")), "security");
+    let r = await exchange(token, undefined);
+    expect(r.screen).toBe("QUESTION_ONE");
+    r = await exchange(token, "QUESTION_ONE", {
+      question: "first_school",
+      answer: "Queens College",
+    });
+    expect(r.screen).toBe("QUESTION_TWO");
+    expect(JSON.stringify(r.data.questions)).not.toContain("first_school");
+    r = await exchange(token, "QUESTION_TWO", {
+      question: "street",
+      answer: "queen's college",
+    });
+    expect(r).toMatchObject({
+      screen: "QUESTION_TWO",
+      data: { answer_error: expect.stringContaining("different answer") },
+    });
+    r = await exchange(token, "QUESTION_TWO", {
+      question: "own",
+      answer: "Queens College Road",
+    });
+    expect(r.data.own_error).toContain("full question");
+    r = await exchange(token, "QUESTION_TWO", {
+      question: "own",
+      own_question: "Where did we first live?",
+      answer: "Queens College Road",
+    });
+    expect(r.screen).toBe("SUCCESS");
+    await waitFor(
+      async () => (await conversation.session(waId))?.step === "menu",
+    );
+    const user = (await users.findByWaId(waId))!;
+    expect(await users.securityAnswers(user.id)).toHaveLength(2);
+  });
+
+  test("TYPE answers both forms in the chat instead", async () => {
+    const token = formIn(await say(waId, "reset pin"), "reset_pin");
+    const reminder = await say(waId, "hello?");
+    expect(reminder[0]!.body).toContain("Reply *TYPE*");
+    await say(waId, "type");
+    expect((await conversation.session(waId))?.step).toBe("reset_bvn");
+    expect((await exchange(token, undefined)).status).toBe(410);
+    await say(waId, "cancel");
+
+    const pin = formIn(await say(waId, tap("pin:security")), "pin");
+    expect((await exchange(pin, "PIN", { pin: "4826" })).screen).toBe(
+      "SUCCESS",
+    );
+    await waitFor(
+      async () => (await conversation.session(waId))?.step === "security_flow",
+    );
+    await say(waId, "type");
+    expect((await conversation.session(waId))?.step).toBe("security_question");
+    await say(waId, "cancel");
+  });
+
+  test("the PIN reset form checks who it is, then sets the new PIN", async () => {
+    const token = formIn(await say(waId, "reset pin"), "reset_pin");
+    let r = await exchange(token, undefined);
+    expect(r.screen).toBe("IDENTITY");
+    const right = {
+      bvn: "22233344455",
+      dob: "1992-06-15",
+      answer: String(r.data.question).includes("school")
+        ? "queens college"
+        : "queens college road",
+    };
+    // The new PIN can't be reached without the identity check.
+    const early = await exchange(token, "PIN", {
+      pin: "5917",
+      pin_confirm: "5917",
+    });
+    expect(early.status).toBe(410);
+
+    r = await exchange(token, "IDENTITY", { ...right, dob: "1992-06-16" });
+    expect(r).toMatchObject({
+      screen: "IDENTITY",
+      data: { error_message: expect.stringContaining("2 tries left") },
+    });
+    r = await exchange(token, "IDENTITY", right);
+    expect(r.screen).toBe("PIN");
+    r = await exchange(token, "PIN", { pin: "4826", pin_confirm: "4827" });
+    expect(r.data.pin_confirm_error).toContain("don't match");
+    r = await exchange(token, "PIN", { pin: "4826", pin_confirm: "4826" });
+    expect(r.screen).toBe("SUCCESS");
+    await waitFor(async () =>
+      (await history(waId)).some(
+        (e) =>
+          e.direction === "out" &&
+          e.message.body.includes("Your PIN has been reset"),
+      ),
+    );
+
+    const all = JSON.stringify(await history(waId)).toLowerCase();
+    for (const secret of ["queens college", "22233344455", "4826"])
+      expect(all).not.toContain(secret);
   });
 });
 
@@ -472,7 +575,13 @@ describe("the WhatsApp Flow endpoint", () => {
         fallback: "Reply TYPE",
       },
       {
-        ids: { onboarding: "111", pin: "222", transaction: "333" },
+        ids: {
+          onboarding: "111",
+          pin: "222",
+          transaction: "333",
+          security: "444",
+          reset_pin: "555",
+        },
         mode: "draft",
       },
     );

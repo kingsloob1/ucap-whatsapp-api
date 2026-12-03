@@ -11,7 +11,7 @@ import type {
   SessionRow,
 } from "./sessions.interface";
 
-/** Steps whose typed input is a secret (a PIN) or PII (a BVN), and how to log it. */
+/** Steps whose typed input is a secret (a PIN, a security answer) or PII (a BVN), and how to log it. */
 const hidePin = () => "••••";
 const hideBvn = (text: string) => {
   const digits = text.replace(/\D/g, "");
@@ -27,6 +27,12 @@ const REDACT: Record<string, (text: string) => string> = {
   authorize: hidePin,
   ask_bvn: hideBvn,
   edit_bvn: hideBvn,
+  security_answer: hidePin,
+  reset_bvn: hideBvn,
+  reset_dob: hidePin,
+  reset_answer: hidePin,
+  reset_pin: hidePin,
+  reset_pin_confirm: hidePin,
 };
 
 function toRecord(row: SessionRow): SessionRecord {

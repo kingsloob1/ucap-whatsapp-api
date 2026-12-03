@@ -4,7 +4,7 @@
  * `manifest` it takes. Do not edit; regenerate it, and run the same command
  * with `--check` in CI.
  *
- * typesHash: 096d22b9be9cb674
+ * typesHash: 81464804488578d2
  */
 import type { RouteManifest } from "@kingsleyweb/bun-client";
 
@@ -12,7 +12,7 @@ import type { RouteManifest } from "@kingsleyweb/bun-client";
  * The documents' hash, as the header records it: the `buster` of a
  * persisted query cache (`@kingsleyweb/bun-client/persist`).
  */
-export const typesHash = "096d22b9be9cb674";
+export const typesHash = "81464804488578d2";
 
 export interface Routes {
   /** Sign in with an email or username and a password */
@@ -341,7 +341,12 @@ export interface Routes {
                     header?: string;
                     footer?: string;
                     cta: string;
-                    flow: "onboarding" | "pin" | "transaction";
+                    flow:
+                      | "onboarding"
+                      | "pin"
+                      | "transaction"
+                      | "security"
+                      | "reset_pin";
                     token: string;
                     fallback: string;
                   };
@@ -364,7 +369,7 @@ export interface Routes {
   "GET /dev/flows/:name": {
     operationId: "flowDefinition";
     params: {
-      name: "onboarding" | "pin" | "transaction";
+      name: "onboarding" | "pin" | "transaction" | "security" | "reset_pin";
     };
     query: Record<never, never>;
     headers: Record<never, never>;
@@ -495,7 +500,12 @@ export interface Routes {
                 header?: string;
                 footer?: string;
                 cta: string;
-                flow: "onboarding" | "pin" | "transaction";
+                flow:
+                  | "onboarding"
+                  | "pin"
+                  | "transaction"
+                  | "security"
+                  | "reset_pin";
                 token: string;
                 fallback: string;
               };
@@ -555,7 +565,8 @@ export interface Routes {
               header?: string;
               footer?: string;
               cta: string;
-              flow: "onboarding" | "pin" | "transaction";
+              flow:
+                "onboarding" | "pin" | "transaction" | "security" | "reset_pin";
               token: string;
               fallback: string;
             }

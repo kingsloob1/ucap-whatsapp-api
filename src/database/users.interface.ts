@@ -1,4 +1,9 @@
-import type { transactions, userProducts, users } from "./schema";
+import type {
+  securityAnswers,
+  transactions,
+  userProducts,
+  users,
+} from "./schema";
 
 /** A user, as the model (schema.ts) defines the `users` table. */
 export type User = Omit<typeof users.$inferSelect, "updatedAt">;
@@ -6,6 +11,12 @@ export type User = Omit<typeof users.$inferSelect, "updatedAt">;
 export type Holding = Pick<
   typeof userProducts.$inferSelect,
   "productCode" | "balanceKobo"
+>;
+
+/** A security question's code and the hash of the user's answer. */
+export type SecurityAnswer = Pick<
+  typeof securityAnswers.$inferSelect,
+  "question" | "answerHash"
 >;
 
 export interface NewUser {

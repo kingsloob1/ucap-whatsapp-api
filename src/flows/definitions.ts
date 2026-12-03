@@ -1,5 +1,5 @@
 /**
- * The Flow JSON of InvestNow's three WhatsApp Flows. `bun run flows` uploads
+ * The Flow JSON of InvestNow's WhatsApp Flows. `bun run flows` uploads
  * them to Meta; the chat simulator renders the same JSON. Every screen is
  * served by the Flow endpoint (data API 3.0), which validates each answer
  * before the next screen opens, so the rules live in one place: the server.
@@ -10,6 +10,10 @@
  */
 import { BVN_USSD } from "../conversation/conversation.constants";
 import { MIN_AGE } from "../conversation/parsers";
+import {
+  OWN_QUESTION,
+  SECURITY_QUESTIONS_NEEDED,
+} from "../conversation/security-questions.constants";
 import type { FlowDefinition, FlowName } from "./flows.interface";
 
 const VERSION = "7.2";
@@ -17,11 +21,16 @@ const DATA_API_VERSION = "3.0";
 
 const str = (example: string) => ({ type: "string", __example__: example });
 const bool = (example: boolean) => ({ type: "boolean", __example__: example });
-const options = (example: { id: string; title: string }[]) => ({
+const options = (
+  example: { id: string; title: string; description?: string }[],
+) => ({
   type: "array",
   items: {
     type: "object",
-    properties: { id: { type: "string" }, title: { type: "string" } },
+    // Only what the example has: every declared property must be sent.
+    properties: Object.fromEntries(
+      Object.keys(example[0] ?? {}).map((key) => [key, { type: "string" }]),
+    ),
   },
   __example__: example,
 });
@@ -66,6 +75,72 @@ const approveScreen = {
     footer("Approve", { pin: "${form.pin}" }),
   ),
 };
+
+const answerInput = {
+  type: "TextInput",
+  name: "answer",
+  label: "Your answer",
+  "input-type": "text",
+  required: true,
+  "min-chars": 3,
+  "max-chars": 80,
+  "helper-text": "Capital letters, spaces and punctuation don't matter",
+  "error-message": "${data.answer_error}",
+};
+
+/** One security question: which, and its answer. */
+const questionScreen = (id: string, number: number, last: boolean) => ({
+  id,
+  title: "Security questions",
+  ...(last ? { terminal: true } : {}),
+  data: {
+    questions: options([
+      {
+        id: "first_school",
+        title: "First school",
+        description: "What was the name of your first school?",
+      },
+    ]),
+    own_error: str(""),
+    answer_error: str(""),
+  },
+  sensitive: ["answer"],
+  layout: layout(
+    {
+      type: "TextHeading",
+      text: `Question ${number} of ${SECURITY_QUESTIONS_NEEDED}`,
+    },
+    {
+      type: "TextBody",
+      text: "You'll need one of your answers if you ever reset your PIN.",
+    },
+    {
+      type: "RadioButtonsGroup",
+      name: "question",
+      label: "Choose a question",
+      required: true,
+      "data-source": "${data.questions}",
+    },
+    {
+      type: "TextInput",
+      name: "own_question",
+      label: "Your question",
+      "input-type": "text",
+      // Checked by the server: it's only asked for when the choice above needs it.
+      required: false,
+      visible: `\`\${form.question} == '${OWN_QUESTION.code}'\``,
+      "max-chars": 80,
+      "helper-text": "e.g. What was my first car?",
+      "error-message": "${data.own_error}",
+    },
+    answerInput,
+    footer(last ? "Save" : "Continue", {
+      question: "${form.question}",
+      own_question: "${form.own_question}",
+      answer: "${form.answer}",
+    }),
+  ),
+});
 
 export const FLOW_DEFINITIONS: Record<FlowName, FlowDefinition> = {
   onboarding: {
@@ -255,6 +330,87 @@ export const FLOW_DEFINITIONS: Record<FlowName, FlowDefinition> = {
         ),
       },
       approveScreen,
+    ],
+  },
+
+  security: {
+    version: VERSION,
+    data_api_version: DATA_API_VERSION,
+    routing_model: { QUESTION_ONE: ["QUESTION_TWO"], QUESTION_TWO: [] },
+    screens: [
+      questionScreen("QUESTION_ONE", 1, false),
+      questionScreen("QUESTION_TWO", 2, true),
+    ],
+  },
+
+  reset_pin: {
+    version: VERSION,
+    data_api_version: DATA_API_VERSION,
+    routing_model: { IDENTITY: ["PIN"], PIN: [] },
+    screens: [
+      {
+        id: "IDENTITY",
+        title: "Reset your PIN",
+        data: {
+          min_date: str("1906-01-01"),
+          max_date: str("2021-01-01"),
+          question: str("What was the name of your first school?"),
+          bvn_error: str(""),
+          dob_error: str(""),
+          answer_error: str(""),
+        },
+        sensitive: ["bvn", "dob", "answer"],
+        layout: layout(
+          { type: "TextHeading", text: "Confirm it's you" },
+          {
+            type: "TextInput",
+            name: "bvn",
+            label: "BVN",
+            "input-type": "password",
+            required: true,
+            "min-chars": 11,
+            "max-chars": 11,
+            "helper-text": "11 digits, starting with 22",
+            "error-message": "${data.bvn_error}",
+          },
+          {
+            type: "DatePicker",
+            name: "dob",
+            label: "Date of birth",
+            required: true,
+            "min-date": "${data.min_date}",
+            "max-date": "${data.max_date}",
+            "error-message": "${data.dob_error}",
+          },
+          { type: "TextBody", text: "${data.question}" },
+          answerInput,
+          footer("Continue", {
+            bvn: "${form.bvn}",
+            dob: "${form.dob}",
+            answer: "${form.answer}",
+          }),
+        ),
+      },
+      {
+        id: "PIN",
+        title: "New PIN",
+        terminal: true,
+        data: { pin_error: str(""), pin_confirm_error: str("") },
+        sensitive: ["pin", "pin_confirm"],
+        layout: layout(
+          { type: "TextHeading", text: "Choose a new PIN" },
+          pinInput(
+            "pin",
+            "New PIN",
+            "Not 1234, 1111, 1212 or your date of birth",
+          ),
+          pinInput("pin_confirm", "Confirm PIN"),
+          footer("Reset PIN", {
+            pin: "${form.pin}",
+            pin_confirm: "${form.pin_confirm}",
+          }),
+        ),
+      },
     ],
   },
 };

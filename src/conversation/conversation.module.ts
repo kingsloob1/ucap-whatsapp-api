@@ -6,6 +6,7 @@ import { Module } from "@nestjs/common";
 import { APP_CONFIG, type AppConfig } from "../config";
 import { ConversationService } from "./conversation.service";
 import { SESSION_CACHE } from "./conversation.constants";
+import { SecurityQuestionsService } from "./security-questions.service";
 
 @Module({
   imports: [
@@ -31,7 +32,7 @@ import { SESSION_CACHE } from "./conversation.constants";
       },
     }),
   ],
-  providers: [ConversationService],
-  exports: [ConversationService],
+  providers: [ConversationService, SecurityQuestionsService],
+  exports: [ConversationService, SecurityQuestionsService],
 })
 export class ConversationModule {}

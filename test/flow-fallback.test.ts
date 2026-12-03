@@ -24,6 +24,8 @@ beforeAll(async () => {
     WHATSAPP_FLOW_ID_ONBOARDING: "111",
     WHATSAPP_FLOW_ID_PIN: "222",
     WHATSAPP_FLOW_ID_TRANSACTION: "333",
+    WHATSAPP_FLOW_ID_SECURITY: "444",
+    WHATSAPP_FLOW_ID_RESET_PIN: "555",
   }));
   // Meta while the business isn't verified: forms are refused, text goes through.
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -90,7 +92,7 @@ test("a refused form is replaced by the chat steps, without asking for TYPE", as
   await say("1,5", "set_pin");
   await say("4826", "confirm_pin");
   await say("4826", "review");
-  await say("Confirm & create", "menu", "review:confirm");
+  await say("Confirm & create", "security_offer", "review:confirm");
 
   // The fund form is refused: the chat asks for the amount.
   await say("Fund wallet", "fund_amount", "menu:fund");
@@ -104,5 +106,31 @@ test("a refused form is replaced by the chat steps, without asking for TYPE", as
   expect(session && "flowToken" in session).toBe(false);
   await say("4826", "menu");
   await sentText("Your wallet has been funded");
+
+  // So is the security questions form: the chat asks them.
+  await say("Security questions", "authorize", "pin:security");
+  await say("4826", "security_question");
+  await say("First school", "security_answer", "question:first_school");
+  await say("Queens College", "security_question");
+  await say("Childhood street", "security_answer", "question:street");
+  await say("Marina Road", "menu");
+  await sentText("Your security questions are set");
+
+  // And the PIN reset form: the chat confirms who it is, then takes the new PIN.
+  await say("reset pin", "reset_bvn");
+  await sentText("Let's reset your PIN");
+  await say("22233344455", "reset_dob");
+  await say("25/12/1990", "reset_answer");
+  const asked = await conversation.session(waId);
+  await say(
+    asked?.step === "reset_answer" && asked.question === "street"
+      ? "marina road"
+      : "queens college",
+    "reset_pin",
+  );
+  await say("5917", "reset_pin_confirm");
+  await say("5917", "menu");
+  await sentText("Your PIN has been reset");
+  expect(sent.filter((m) => m.type === "flow")).toHaveLength(6);
   expect(sent.some((m) => m.body.includes("Reply *TYPE*"))).toBe(false);
 });

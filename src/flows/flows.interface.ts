@@ -2,8 +2,9 @@ import type { z } from "zod";
 import type { SessionSource } from "../database/sessions.interface";
 import type { EncryptedFlowBodyDto, FlowRequestDto } from "./flows.dto";
 
-/** The three Flows: onboarding, a PIN to approve a request, and fund/withdraw/buy. */
-export type FlowName = "onboarding" | "pin" | "transaction";
+/** The Flows: onboarding, a PIN to approve a request, fund/withdraw, security questions, and resetting a PIN. */
+export type FlowName =
+  "onboarding" | "pin" | "transaction" | "security" | "reset_pin";
 
 /** What a Flow token points at, kept in the session cache as `flow:<token>`. */
 export interface FlowRef {

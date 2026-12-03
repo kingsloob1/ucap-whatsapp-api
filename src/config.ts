@@ -71,6 +71,8 @@ export function loadConfig(
           onboarding: env.WHATSAPP_FLOW_ID_ONBOARDING?.trim() ?? "",
           pin: env.WHATSAPP_FLOW_ID_PIN?.trim() ?? "",
           transaction: env.WHATSAPP_FLOW_ID_TRANSACTION?.trim() ?? "",
+          security: env.WHATSAPP_FLOW_ID_SECURITY?.trim() ?? "",
+          reset_pin: env.WHATSAPP_FLOW_ID_RESET_PIN?.trim() ?? "",
         },
         mode:
           env.WHATSAPP_FLOW_MODE?.trim().toLowerCase() === "draft"

@@ -1,6 +1,6 @@
 import type { SessionSource } from "../database/sessions.interface";
 import type { FlowRef } from "../flows/flows.interface";
-import type { User } from "../database/users.interface";
+import type { SecurityAnswer, User } from "../database/users.interface";
 import type {
   InboundInput,
   OutboundMessage,
@@ -61,7 +61,24 @@ export type PendingAction =
   | { type: "liquidate"; productCode: string; amountKobo: number }
   // A paginated view: one member each, so a check on `type` narrows it.
   | { type: "products" }
-  | { type: "history" };
+  | { type: "history" }
+  // New security questions, for an account that already has a PIN.
+  | { type: "security" };
+
+export interface SecurityQuestion {
+  code: string;
+  title: string;
+  question: string;
+}
+
+/** What a user says to prove who they are before resetting their PIN. */
+export interface ResetClaim {
+  bvn: string;
+  dateOfBirth: string;
+  /** The security question asked, by its code. */
+  question: string;
+  answer: string;
+}
 
 /** A Fixed Income Fund term. */
 export interface Tenor {
@@ -189,6 +206,40 @@ export type Session =
       attempts: number;
       approved?: boolean;
     }
+  // Security questions (optional): offered when the account is created, and from the menu.
+  | { step: "security_offer" }
+  | { step: "security_question"; answers: SecurityAnswer[] }
+  // The user's own question, typed.
+  | { step: "security_own"; answers: SecurityAnswer[] }
+  | { step: "security_answer"; answers: SecurityAnswer[]; question: string }
+  | {
+      step: "security_flow";
+      flowToken: string;
+      answers: SecurityAnswer[];
+      submitted?: boolean;
+    }
+  // Resetting a forgotten PIN: the BVN, the date of birth and one security
+  // question, checked together, then the new PIN, until `until` (epoch ms).
+  | { step: "reset_bvn"; question: string }
+  | { step: "reset_dob"; question: string; bvn: string }
+  | {
+      step: "reset_answer";
+      question: string;
+      bvn: string;
+      dateOfBirth: string;
+    }
+  | { step: "reset_pin"; until: number }
+  | { step: "reset_pin_confirm"; until: number; pinHash: string }
+  | {
+      step: "reset_flow";
+      flowToken: string;
+      question: string;
+      /** Set once the identity check passed. */
+      until?: number;
+      pinHash?: string;
+      /** Too many failed identity checks: the form closed. */
+      locked?: boolean;
+    }
   // A PIN to approve `action`: typed in the chat, or, with `flowToken`, in the PIN Flow.
   | {
       step: "authorize";
@@ -204,6 +255,8 @@ export type Step = Session["step"];
 export type SessionCacheSchema = {
   [key: `session:${string}`]: Session;
   [key: `flow:${string}`]: FlowRef;
+  /** Failed identity checks for a PIN reset, by user id. */
+  [key: `reset-fail:${number}`]: number;
 };
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };

@@ -53,6 +53,7 @@ const tap = (choiceId: string, text = choiceId): InboundInput => ({
   choiceId,
 });
 
+/** Onboards and skips the security questions. Answers the replies to the confirmation and the last step. */
 async function onboard(waId: string, bvn: string, pin = "4826") {
   await say(waId, "hi");
   await say(waId, tap("onboard:proceed", "Proceed"));
@@ -61,7 +62,9 @@ async function onboard(waId: string, bvn: string, pin = "4826") {
   await say(waId, "1,5");
   await say(waId, pin);
   await say(waId, pin);
-  return say(waId, tap("review:confirm", "Confirm & create"));
+  const created = await say(waId, tap("review:confirm", "Confirm & create"));
+  const { step } = await say(waId, tap("security:skip", "Skip"));
+  return { ...created, step };
 }
 
 describe("onboarding", () => {
@@ -135,8 +138,8 @@ describe("onboarding", () => {
     expect(await users.findByWaId(waId)).toBeNull(); // nothing saved before the confirm
 
     r = await say(waId, tap("review:confirm", "Confirm & create"));
-    expect(r.step).toBe("menu");
-    expect(r.replies.map((m) => m.kind)).toEqual(["text", "list"]);
+    expect(r.step).toBe("security_offer");
+    expect(r.replies.map((m) => m.kind)).toEqual(["text", "buttons"]);
     expect(r.body).toContain("BVN: •••••••4455");
   });
 
@@ -267,7 +270,7 @@ describe("editing onboarding answers before the account is created", () => {
 
   test("confirming saves the edited answers", async () => {
     const r = await say(waId, "confirm");
-    expect(r.step).toBe("menu");
+    expect(r.step).toBe("security_offer");
     const user = (await users.findByWaId(waId))!;
     expect(user).toMatchObject({
       bvn: "22255667788",
@@ -706,6 +709,7 @@ describe("my products and transaction history", () => {
       "menu:liquidate",
       "menu:products",
       "menu:history",
+      "menu:pin",
       "close",
     ]);
   });
@@ -915,4 +919,146 @@ test("a media message is answered without moving the session", async () => {
   const r = await say(waId, { text: "" });
   expect(r.step).toBe("onboarding_prompt");
   expect(r.body).toContain("only read text");
+});
+
+describe("security questions and PIN reset", () => {
+  const waId = "2348000000015";
+  const bvn = "22244455566";
+
+  /** Answers the three identity questions, as the user whose answers are `school` and `nick`. */
+  async function claim(
+    id: string,
+    { asBvn = bvn, dob = "25/12/1990", school = "st marys", nick = "Dele!" },
+  ) {
+    await say(id, asBvn);
+    const r = await say(id, dob);
+    expect(r.step).toBe("reset_answer");
+    return say(id, r.body.includes("first school") ? school : nick);
+  }
+
+  test("they're offered as onboarding's last step, saying what they're for, and can be skipped", async () => {
+    const other = "2348000000016";
+    await say(other, "hi");
+    await say(other, tap("onboard:proceed"));
+    for (const t of ["22244455577", "25/12/1990", "1", "4826", "4826"])
+      await say(other, t);
+    let r = await say(other, tap("review:confirm"));
+    expect(r.body).toContain("(optional)");
+    expect(r.body).toContain("you'll need these to reset it");
+    r = await say(other, "not now");
+    expect(r.step).toBe("menu");
+    expect(r.body).toContain("a forgotten PIN can't be reset");
+
+    r = await say(other, "forgot my PIN");
+    expect(r.step).toBe("menu");
+    expect(r.body).toContain("You haven't set up security questions");
+  });
+
+  test("two different questions and answers, kept only as hashes", async () => {
+    await say(waId, "hi");
+    await say(waId, tap("onboard:proceed"));
+    for (const t of [bvn, "25/12/1990", "1", "4826", "4826"])
+      await say(waId, t);
+    await say(waId, tap("review:confirm"));
+    let r = await say(waId, tap("security:start", "Set up now"));
+    expect(r.step).toBe("security_question");
+    r = await say(waId, tap("question:first_school", "First school"));
+    expect(r.body).toContain("What was the name of your first school?");
+    expect((await say(waId, "a!")).body).toContain("3 to 80");
+    r = await say(waId, "St. Mary's");
+    expect(r.body).toContain("question 2 of 2");
+    expect(JSON.stringify(r.replies)).not.toContain("question:first_school");
+    await say(waId, tap("question:nickname", "Childhood nickname"));
+    expect((await say(waId, "ST MARYS")).body).toContain("different answer");
+    r = await say(waId, "Délé");
+    expect(r.step).toBe("menu");
+    expect(r.body).toContain("Your security questions are set");
+
+    const user = (await users.findByWaId(waId))!;
+    const saved = await users.securityAnswers(user.id);
+    expect(saved.map((a) => a.question).sort()).toEqual([
+      "first_school",
+      "nickname",
+    ]);
+    expect(JSON.stringify(saved).toLowerCase()).not.toContain("marys");
+  });
+
+  test("a user can write their own question, and is asked it on a reset", async () => {
+    const other = "2348000000017";
+    await onboard(other, "22244455588");
+    await say(other, tap("pin:security"));
+    await say(other, "4826");
+    let r = await say(other, tap("question:own", "My own question"));
+    expect(r.step).toBe("security_own");
+    expect((await say(other, "car?")).body).toContain("full question");
+    r = await say(other, "What was  my *first* car?");
+    expect(r.body).toContain("*What was my first car?*");
+    expect((await say(other, "first car")).body).toContain("in the question");
+    expect((await say(other, "Peugeot 504")).step).toBe("security_question");
+    await say(other, "my own question");
+    r = await say(other, "what was my first car");
+    expect(r.body).toContain("already used that question");
+    await say(other, "Who taught me to drive?");
+    expect((await say(other, "Uncle Femi")).step).toBe("menu");
+
+    await say(other, "reset pin");
+    await say(other, "22244455588");
+    r = await say(other, "25/12/1990");
+    expect(r.body).toMatch(/What was my first car\?|Who taught me to drive\?/);
+    r = await say(other, r.body.includes("car") ? "peugeot 504" : "uncle femi");
+    expect(r.step).toBe("reset_pin");
+  });
+
+  test("a forgotten PIN is reset with the BVN, date of birth and one answer", async () => {
+    await say(waId, tap("menu:balance"));
+    expect((await say(waId, "9173")).body).toContain("Reply *RESET PIN*");
+    let r = await say(waId, "reset pin");
+    expect(r.step).toBe("reset_bvn");
+    r = await claim(waId, {});
+    expect(r.step).toBe("reset_pin");
+    expect((await say(waId, "1990")).body).toContain("date of birth");
+    await say(waId, "5917");
+    expect((await say(waId, "5918")).step).toBe("reset_pin");
+    await say(waId, "5917");
+    r = await say(waId, "5917");
+    expect(r.step).toBe("menu");
+    expect(r.body).toContain("Your PIN has been reset");
+
+    const { pinHash } = (await users.findByWaId(waId))!;
+    expect(await Bun.password.verify("5917", pinHash)).toBe(true);
+    await say(waId, tap("menu:balance"));
+    expect((await say(waId, "5917")).body).toContain("Wallet");
+  });
+
+  test("new questions need the PIN", async () => {
+    expect((await say(waId, tap("menu:pin"))).body).toContain("PIN & security");
+    expect((await say(waId, tap("pin:security"))).step).toBe("authorize");
+    expect((await say(waId, "5917")).step).toBe("security_question");
+    expect((await say(waId, "cancel")).body).toContain(
+      "Setting up your security questions was cancelled.",
+    );
+  });
+
+  test("any wrong detail is refused the same way; three failures lock PIN reset", async () => {
+    const before = (await users.findByWaId(waId))!.pinHash;
+    await say(waId, tap("pin:reset", "Reset PIN"));
+    let r = await claim(waId, { asBvn: "22244455567" });
+    expect(r.body).toContain("don't match our records. You have 2 tries left");
+    expect(r.step).toBe("reset_bvn");
+    // Cancelling doesn't give the tries back.
+    expect((await say(waId, "cancel")).body).toContain(
+      "Your PIN reset was cancelled.",
+    );
+    await say(waId, "reset pin");
+    r = await claim(waId, { dob: "24/12/1990" });
+    expect(r.body).toContain("don't match our records. You have 1 try left");
+    r = await claim(waId, { school: "wrong", nick: "wrong" });
+    expect(r.step).toBe("menu");
+    expect(r.body).toContain("locked for 24 hours");
+
+    r = await say(waId, "reset pin");
+    expect(r.step).toBe("menu");
+    expect(r.body).toContain("locked for 24 hours");
+    expect((await users.findByWaId(waId))!.pinHash).toBe(before);
+  });
 });

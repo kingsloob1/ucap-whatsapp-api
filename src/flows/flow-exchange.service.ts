@@ -1,7 +1,10 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { APP_CONFIG, type AppConfig } from "../config";
 import { MAX_PIN_ATTEMPTS } from "../conversation/conversation.constants";
-import { ConversationService } from "../conversation/conversation.service";
+import {
+  ConversationService,
+  resetMismatch,
+} from "../conversation/conversation.service";
 import {
   actionSummary,
   formatDob,
@@ -13,10 +16,21 @@ import {
   MAX_AGE,
   MIN_AGE,
   parseAmount,
+  parseBvn,
   parseDateOfBirth,
   parseNewPin,
 } from "../conversation/parsers";
 import { PRODUCTS, productByCode } from "../conversation/products";
+import {
+  OWN_QUESTION,
+  RESET_WINDOW_MS,
+} from "../conversation/security-questions.constants";
+import {
+  parseOwnQuestion,
+  questionsLeft,
+  questionText,
+  SecurityQuestionsService,
+} from "../conversation/security-questions.service";
 import { SessionsRepository } from "../database/sessions.repository";
 import { UsersRepository } from "../database/users.repository";
 import { QueueService } from "../queue/queue.service";
@@ -26,7 +40,7 @@ import type {
   PendingAction,
   Session,
 } from "../conversation/conversation.interface";
-import type { User } from "../database/users.interface";
+import type { SecurityAnswer, User } from "../database/users.interface";
 import type { OutboundMessage } from "../whatsapp/whatsapp.interface";
 import type { FlowRef, FlowRequest, FlowResponse } from "./flows.interface";
 
@@ -40,6 +54,8 @@ export class FlowTokenError extends Error {
 type OnboardingSession = Extract<Session, { step: "onboarding_flow" }>;
 type TransactionSession = Extract<Session, { step: "transaction" }>;
 type AuthorizeSession = Extract<Session, { step: "authorize" }>;
+type SecuritySession = Extract<Session, { step: "security_flow" }>;
+type ResetSession = Extract<Session, { step: "reset_flow" }>;
 
 /** One answer, as the history shows it: masked, with the error the form showed, if any. */
 interface Answer {
@@ -105,6 +121,7 @@ export class FlowExchangeService {
     private readonly users: UsersRepository,
     private readonly log: SessionsRepository,
     private readonly queues: QueueService,
+    private readonly security: SecurityQuestionsService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -154,6 +171,10 @@ export class FlowExchangeService {
         return this.transaction(session, request, ref);
       case "authorize":
         return this.authorize(session, request, ref);
+      case "security_flow":
+        return this.securityQuestions(session, request);
+      case "reset_flow":
+        return this.resetPin(session, request, ref);
       default:
         throw new FlowTokenError();
     }
@@ -233,26 +254,9 @@ export class FlowExchangeService {
         };
       }
       case "PIN": {
-        const pin = str(data.pin);
-        const confirm = str(data.pin_confirm);
-        const answer = { text: `PIN: ${PIN_MASK} · Confirm PIN: ${PIN_MASK}` };
-        const parsed = parseNewPin(pin, draft.dateOfBirth);
-        if (!parsed.ok)
-          return {
-            response: pinScreen(parsed.error, ""),
-            next: session,
-            answer: { ...answer, error: parsed.error },
-          };
-        if (confirm !== pin) {
-          const error =
-            "The PINs don't match. Please enter the same PIN twice.";
-          return {
-            response: pinScreen("", error),
-            next: session,
-            answer: { ...answer, error },
-          };
-        }
-        draft.pinHash = await Bun.password.hash(pin);
+        const pin = newPin(data, session, draft.dateOfBirth);
+        if ("refused" in pin) return pin.refused;
+        draft.pinHash = await Bun.password.hash(pin.value);
         if (!isComplete(draft)) throw new FlowTokenError();
         return {
           response: reviewScreen(draft),
@@ -403,6 +407,127 @@ export class FlowExchangeService {
     };
   }
 
+  /* -------------------------------------------------- security questions */
+
+  private async securityQuestions(
+    session: SecuritySession,
+    request: FlowRequest,
+  ): Promise<Outcome> {
+    const data = request.data ?? {};
+    const last = request.screen === "QUESTION_TWO";
+    const given = last ? session.answers.slice(0, 1) : [];
+    if (request.action !== "data_exchange" || (last && given.length === 0))
+      return { response: questionScreen([]), next: session };
+
+    const choice = questionsLeft(given).find(
+      (q) => q.code === str(data.question),
+    );
+    const own =
+      choice === OWN_QUESTION
+        ? parseOwnQuestion(str(data.own_question), given)
+        : undefined;
+    const answer = {
+      text: `Security question: ${own?.ok ? own.value : (choice?.title ?? "none")} · Answer: ${PIN_MASK}`,
+    };
+    const refuse = (errors: Record<string, string>, error: string) => ({
+      response: questionScreen(given, errors),
+      next: session,
+      answer: { ...answer, error },
+    });
+    if (!choice) {
+      const error = "Please choose a question.";
+      return refuse({ error_message: error }, error);
+    }
+    if (own && !own.ok) return refuse({ own_error: own.error }, own.error);
+    const parsed = await this.security.newAnswer(
+      own?.value ?? choice.code,
+      str(data.answer),
+      given,
+    );
+    if (!parsed.ok) return refuse({ answer_error: parsed.error }, parsed.error);
+
+    const answers = [...given, parsed.value];
+    return last
+      ? {
+          response: close(session.flowToken),
+          next: { ...session, answers, submitted: true },
+          finish: answer.text,
+        }
+      : {
+          response: questionScreen(answers),
+          next: { ...session, answers },
+          answer,
+        };
+  }
+
+  /* ----------------------------------------------------------- PIN reset */
+
+  /** The identity check, then the new PIN. The last failed check closes the form and locks PIN reset. */
+  private async resetPin(
+    session: ResetSession,
+    request: FlowRequest,
+    ref: FlowRef,
+  ): Promise<Outcome> {
+    const user = await this.users.findByWaId(ref.waId);
+    if (!user) throw new FlowTokenError();
+    const data = request.data ?? {};
+    if (request.action !== "data_exchange")
+      return { response: identityScreen(session.question), next: session };
+
+    if (request.screen === "PIN") {
+      if (!session.until || Date.now() > session.until)
+        throw new FlowTokenError();
+      const pin = newPin(data, session, user.dateOfBirth);
+      if ("refused" in pin) return pin.refused;
+      return {
+        response: close(session.flowToken),
+        next: { ...session, pinHash: await Bun.password.hash(pin.value) },
+        finish: `New PIN: ${PIN_MASK} (confirmed)`,
+      };
+    }
+
+    const bvn = parseBvn(str(data.bvn));
+    const dob = parseDateOfBirth(str(data.dob));
+    const answer = {
+      text: `BVN: ${hideBvn(str(data.bvn))} · Date of birth: ${PIN_MASK} · Answer: ${PIN_MASK}`,
+    };
+    if (!bvn.ok || !dob.ok) {
+      const errors = {
+        bvn_error: bvn.ok ? "" : bvn.error,
+        dob_error: dob.ok ? "" : dob.error,
+      };
+      return {
+        response: identityScreen(session.question, errors),
+        next: session,
+        answer: { ...answer, error: errors.bvn_error || errors.dob_error },
+      };
+    }
+    const check = await this.security.verify(user, {
+      question: session.question,
+      bvn: bvn.value,
+      dateOfBirth: dob.value,
+      answer: str(data.answer),
+    });
+    if (check.ok)
+      return {
+        response: pinScreen("", ""),
+        next: { ...session, until: Date.now() + RESET_WINDOW_MS },
+        answer,
+      };
+    if (check.left === 0)
+      return {
+        response: close(session.flowToken),
+        next: { ...session, locked: true },
+        finish: answer.text,
+      };
+    const error = resetMismatch(check.left);
+    return {
+      response: identityScreen(session.question, { error_message: error }),
+      next: session,
+      answer: { ...answer, error },
+    };
+  }
+
   /* ------------------------------------------------------------ history */
 
   /** Logs an answer as the user's message, and a refusal as the reply the form showed. */
@@ -457,6 +582,32 @@ export class FlowExchangeService {
   }
 }
 
+/** A new PIN typed twice, or the screen that refuses it. */
+function newPin(
+  data: Record<string, unknown>,
+  session: Session,
+  dateOfBirth: string | undefined,
+): { value: string } | { refused: Outcome } {
+  const pin = str(data.pin);
+  const parsed = parseNewPin(pin, dateOfBirth);
+  const mismatch =
+    parsed.ok && str(data.pin_confirm) !== pin
+      ? "The PINs don't match. Please enter the same PIN twice."
+      : "";
+  if (parsed.ok && !mismatch) return { value: pin };
+  const invalid = parsed.ok ? "" : parsed.error;
+  return {
+    refused: {
+      response: pinScreen(invalid, mismatch),
+      next: session,
+      answer: {
+        text: `PIN: ${PIN_MASK} · Confirm PIN: ${PIN_MASK}`,
+        error: invalid || mismatch,
+      },
+    },
+  };
+}
+
 /* ------------------------------------------------------------- screens */
 
 function bvnScreen(error: string): FlowResponse {
@@ -488,6 +639,44 @@ function pinScreen(pinError: string, confirmError: string): FlowResponse {
   return {
     screen: "PIN",
     data: { pin_error: pinError, pin_confirm_error: confirmError },
+  };
+}
+
+/** The screen for the next security question, after the answers `given`. */
+function questionScreen(
+  given: SecurityAnswer[],
+  errors: Record<string, string> = {},
+): FlowResponse {
+  return {
+    screen: given.length === 0 ? "QUESTION_ONE" : "QUESTION_TWO",
+    data: {
+      questions: questionsLeft(given).map((q) => ({
+        id: q.code,
+        title: q.title,
+        description: q.question,
+      })),
+      own_error: "",
+      answer_error: "",
+      ...errors,
+    },
+  };
+}
+
+function identityScreen(
+  question: string,
+  errors: Record<string, string> = {},
+): FlowResponse {
+  return {
+    screen: "IDENTITY",
+    data: {
+      min_date: yearsAgo(MAX_AGE),
+      max_date: yearsAgo(MIN_AGE),
+      question: questionText(question),
+      bvn_error: "",
+      dob_error: "",
+      answer_error: "",
+      ...errors,
+    },
   };
 }
 
