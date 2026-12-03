@@ -8,9 +8,12 @@
  */
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
-import type { FlowDefinitionResponse } from "../../src/dev/dev.interface";
+import type {
+  FlowDefinitionResponse,
+  FlowNameParams,
+} from "../../src/dev/dev.interface";
 
-type FlowName = "onboarding" | "pin" | "transaction";
+type FlowName = FlowNameParams["name"];
 type Component = Record<string, unknown> & { type: string };
 type Screen = {
   id: string;
@@ -31,6 +34,8 @@ interface Shown {
 
 const DATA = /^\$\{data\.(\w+)\}$/;
 const FORM = /^\$\{form\.(\w+)\}$/;
+/** A nested expression comparing a field: `${form.question} == 'own'`, in backticks. */
+const FORM_IS = /^`\$\{form\.(\w+)\} == '(\w+)'`$/;
 
 function resolve(value: unknown, shown: Shown): unknown {
   if (typeof value !== "string") return value;
@@ -38,6 +43,8 @@ function resolve(value: unknown, shown: Shown): unknown {
   if (d) return shown.data[d[1]!];
   const f = FORM.exec(value);
   if (f) return shown.values[f[1]!];
+  const is = FORM_IS.exec(value);
+  if (is) return shown.values[is[1]!] === is[2];
   return value;
 }
 
@@ -309,6 +316,7 @@ function Field({
   const options = (resolve(c["data-source"], shown) ?? []) as {
     id: string;
     title: string;
+    description?: string;
   }[];
 
   switch (c.type) {
@@ -387,7 +395,10 @@ function Field({
                 checked={shown.values[name] === o.id}
                 onChange={() => onChange(name, o.id)}
               />
-              {o.title}
+              <span>
+                {o.title}
+                {o.description && <small>{o.description}</small>}
+              </span>
             </label>
           ))}
           {error && <em>{error}</em>}

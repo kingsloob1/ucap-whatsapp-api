@@ -6,6 +6,14 @@
 import { z } from "zod";
 import { isValidWaId } from "../shared/phone";
 
+export const FlowNameDto = z.enum([
+  "onboarding",
+  "pin",
+  "transaction",
+  "security",
+  "reset_pin",
+]);
+
 export const WaIdDto = z
   .string()
   .regex(
@@ -59,7 +67,7 @@ export const OutboundMessageDto = z.discriminatedUnion("kind", [
     footer: z.string().optional(),
     /** The button that opens the form. */
     cta: z.string(),
-    flow: z.enum(["onboarding", "pin", "transaction"]),
+    flow: FlowNameDto,
     /** What the form's requests to `POST /dev/flows/exchange` carry. */
     token: z.string(),
     /** The text sent instead when WhatsApp refuses the form. */
@@ -121,7 +129,7 @@ export const ConversationResponseDto = z.object({
 });
 
 export const FlowNameParamsDto = z.object({
-  name: z.enum(["onboarding", "pin", "transaction"]),
+  name: FlowNameDto,
 });
 
 /** A Flow's Flow JSON, as uploaded to Meta: the simulator renders its screens. */

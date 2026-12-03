@@ -40,6 +40,17 @@ import {
 } from "./investments.service";
 import { PRODUCTS, productByCode, productTitle } from "./products";
 import {
+  OWN_QUESTION,
+  RESET_WINDOW_MS,
+  SECURITY_QUESTIONS_NEEDED,
+} from "./security-questions.constants";
+import {
+  parseOwnQuestion,
+  questionsLeft,
+  questionText,
+  SecurityQuestionsService,
+} from "./security-questions.service";
+import {
   BVN_USSD,
   flowKey,
   INVESTNOW_USSD,
@@ -59,7 +70,11 @@ import {
 } from "./format";
 import type { SessionSource } from "../database/sessions.interface";
 import type { FlowName, FlowRef } from "../flows/flows.interface";
-import type { TransactionRecord, User } from "../database/users.interface";
+import type {
+  SecurityAnswer,
+  TransactionRecord,
+  User,
+} from "../database/users.interface";
 import type {
   InboundInput,
   OutboundMessage,
@@ -113,6 +128,16 @@ const CANCEL_WORDS = new Set([
   "no thanks",
   "no thank you",
 ]);
+/** What a user who forgot their PIN says, at any step. */
+const RESET_PIN_WORDS = new Set([
+  "reset pin",
+  "reset my pin",
+  "pin reset",
+  "forgot pin",
+  "forgot my pin",
+  "i forgot my pin",
+  "forgotten pin",
+]);
 /** What a user replies to answer a Flow's questions in the chat instead. */
 const TYPE_WORDS = new Set(["type", "chat", "type it", "text"]);
 
@@ -126,6 +151,13 @@ const CHOICE = {
   liquidate: "menu:liquidate",
   products: "menu:products",
   history: "menu:history",
+  /** PIN & security, and the two things under it. */
+  pinMenu: "menu:pin",
+  resetPin: "pin:reset",
+  security: "pin:security",
+  /** The offer of security questions at the end of onboarding. */
+  startSecurity: "security:start",
+  skipSecurity: "security:skip",
   /** The paginated views' buttons; Menu is the MENU command itself. */
   next: "page:next",
   previous: "page:previous",
@@ -184,6 +216,7 @@ export class ConversationService {
     private readonly sessions: Cache<SessionCacheSchema>,
     private readonly users: UsersRepository,
     private readonly log: SessionsRepository,
+    private readonly security: SecurityQuestionsService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -297,6 +330,18 @@ export class ConversationService {
           replies = chat.replies;
           break;
         }
+        case "security_flow": {
+          const chat = this.askSecurityQuestion([]);
+          next = chat.next!;
+          replies = chat.replies;
+          break;
+        }
+        case "reset_flow": {
+          const chat = this.resetInChat(session);
+          next = chat.next!;
+          replies = chat.replies;
+          break;
+        }
         case "authorize": {
           // A typed PIN is accepted all along; only the form goes.
           const { flowToken: _refused, ...rest } = session;
@@ -383,6 +428,12 @@ export class ConversationService {
     const onboarded = isOnboardedStep(session);
     if (onboarded !== (user !== null)) return this.welcome(ctx);
 
+    if (user && RESET_PIN_WORDS.has(phrase)) {
+      if ("flowToken" in session && session.flowToken)
+        await this.sessions.delete(flowKey(session.flowToken));
+      return this.startReset(user, ctx);
+    }
+
     if (
       CANCEL_WORDS.has(phrase) &&
       !(isEditStep(session) && KEEP_WORDS.has(phrase))
@@ -448,6 +499,25 @@ export class ConversationService {
         return this.browse(session, user!, ctx);
       case "authorize":
         return this.authorize(session, user!, ctx);
+      case "security_offer":
+        return this.securityOffer(user!, ctx);
+      case "security_question":
+        return this.securityQuestion(session, ctx);
+      case "security_own":
+        return this.securityOwn(session, ctx);
+      case "security_answer":
+        return this.securityAnswer(session, user!, ctx);
+      case "security_flow":
+        return this.securityFlow(session, ctx);
+      case "reset_bvn":
+      case "reset_dob":
+      case "reset_answer":
+        return this.resetIdentity(session, user!, ctx);
+      case "reset_pin":
+      case "reset_pin_confirm":
+        return this.resetPin(session, user!, ctx);
+      case "reset_flow":
+        return this.resetFlow(session, ctx);
     }
   }
 
@@ -499,14 +569,14 @@ export class ConversationService {
         ],
       };
 
+    if (session.step === "security_offer") return this.skipSecurity();
     // Leaving a paginated view isn't cancelling anything.
     if (session.step === "browse")
       return this.menu("What would you like to do?");
     const what = cancelledWhat(session);
     if (!what)
       return this.menu("There's nothing to cancel. What would you like to do?");
-    const money =
-      what !== "balance" && what !== "products" && what !== "history";
+    const money = MONEY_ACTIONS.has(what);
     return this.menu("What would you like to do next?", [
       text(
         `❌ ${CANCELLED[what]} was cancelled.${money ? " No money was moved." : ""}`,
@@ -620,15 +690,28 @@ export class ConversationService {
       return this.createAccount(session.draft, ctx.contact);
     }
     if (!ctx.user) return this.welcome(ctx);
+    if (session.step === "security_flow") {
+      if (!session.submitted) return { next: session, replies: [] };
+      await this.sessions.delete(flowKey(token));
+      return this.saveSecurity(session.answers, ctx.user);
+    }
+    if (session.step === "reset_flow") {
+      if (!session.pinHash && !session.locked)
+        return { next: session, replies: [] };
+      await this.sessions.delete(flowKey(token));
+      return session.pinHash
+        ? this.savePin(session.pinHash, ctx.user)
+        : this.resetLocked();
+    }
     if (session.approved && session.action) {
       await this.sessions.delete(flowKey(token));
-      return this.approved(session.action, ctx.user);
+      return this.approved(session.action, ctx.user, ctx);
     }
     if (session.attempts >= MAX_PIN_ATTEMPTS) {
       await this.sessions.delete(flowKey(token));
       return this.menu("What would you like to do?", [
         text(
-          "❌ Too many incorrect PIN attempts, so this request was cancelled.",
+          `❌ Too many incorrect PIN attempts, so this request was cancelled.\n\n${FORGOT_PIN}`,
         ),
       ]);
     }
@@ -956,9 +1039,8 @@ export class ConversationService {
       throw error;
     }
 
-    const menu = this.menu("What would you like to do first?");
     return {
-      next: menu.next,
+      next: { step: "security_offer" },
       replies: [
         text(
           `🎉 Your InvestNow account is ready, ${firstName(user.name ?? undefined)}!\n\n` +
@@ -966,7 +1048,7 @@ export class ConversationService {
             `Products: ${productsText(draft.productCodes)}\n\n` +
             `Fund your wallet to start investing.\n\n${PRIVACY_TIP}`,
         ),
-        ...menu.replies,
+        securityOfferMessage(),
       ],
     };
   }
@@ -1030,6 +1112,11 @@ export class ConversationService {
                   description: "Your funding, withdrawals and purchases",
                 },
                 {
+                  id: CHOICE.pinMenu,
+                  title: "PIN & security",
+                  description: "Reset your PIN or set security questions",
+                },
+                {
                   id: CHOICE.close,
                   title: "Close session",
                   description: "End this conversation",
@@ -1059,7 +1146,10 @@ export class ConversationService {
       ],
       [CHOICE.products, ["6", "products", "my products"]],
       [CHOICE.history, ["7", "history", "transactions", "transaction history"]],
-      [CHOICE.close, ["8", "close session"]],
+      [CHOICE.pinMenu, ["8", "pin", "security", "pin & security"]],
+      [CHOICE.resetPin, []],
+      [CHOICE.security, ["security questions", CHOICE.startSecurity]],
+      [CHOICE.close, ["9", "close session"]],
     ]);
 
     switch (choice) {
@@ -1088,6 +1178,29 @@ export class ConversationService {
           ctx,
           { type: "history" },
           "Please enter your 4-digit PIN to view your transaction history.",
+        );
+      case CHOICE.pinMenu:
+        return {
+          next: { step: "menu" },
+          replies: [
+            buttons(
+              "*PIN & security*\n\nForgot your PIN? Reset it with your BVN, date of birth and one of your security questions.\n\n" +
+                "You can also set or change your security questions. You'll need your PIN for that.",
+              [
+                { id: CHOICE.resetPin, title: "Reset PIN" },
+                { id: CHOICE.security, title: "Security questions" },
+                { id: CHOICE.menu, title: "Menu" },
+              ],
+            ),
+          ],
+        };
+      case CHOICE.resetPin:
+        return this.startReset(user, ctx);
+      case CHOICE.security:
+        return this.askPin(
+          ctx,
+          { type: "security" },
+          "Please enter your 4-digit PIN to set your security questions.",
         );
       case CHOICE.close:
         return this.close();
@@ -1627,6 +1740,304 @@ export class ConversationService {
     );
   }
 
+  /* ------------------------------------------------ security questions */
+
+  /** The last, optional step of onboarding: set up security questions, or skip. */
+  private async securityOffer(user: User, ctx: Context): Promise<Transition> {
+    const choice = matchChoice(ctx.answer, [
+      [CHOICE.startSecurity, ["set up", "set up now", "yes", "y", "ok"]],
+      [CHOICE.skipSecurity, ["skip", "no", "n", "later"]],
+    ]);
+    if (choice === CHOICE.startSecurity) return this.startSecurity(ctx);
+    if (choice === CHOICE.skipSecurity) return this.skipSecurity();
+    // A tap on an earlier menu is what the user wants to do instead.
+    if (ctx.input.choiceId) return this.menuChoice(user, ctx);
+    return {
+      next: { step: "security_offer" },
+      replies: [securityOfferMessage()],
+    };
+  }
+
+  private skipSecurity(): Transition {
+    return this.menu("What would you like to do first?", [
+      text(
+        "No problem. Until you set up security questions, a forgotten PIN can't be reset. " +
+          "You'll find them in the menu under *PIN & security*.",
+      ),
+    ]);
+  }
+
+  private async startSecurity(ctx: Context): Promise<Transition> {
+    if (!this.flowsOn("security", ctx.source))
+      return this.askSecurityQuestion([]);
+    const token = await this.newFlowToken("security", ctx);
+    return {
+      next: { step: "security_flow", flowToken: token, answers: [] },
+      replies: [securityFlowMessage(token)],
+    };
+  }
+
+  private askSecurityQuestion(
+    answers: SecurityAnswer[],
+    lead = "Choose a question only you can answer.",
+  ): Transition {
+    return {
+      next: { step: "security_question", answers },
+      replies: [
+        list(
+          `*Security question ${answers.length + 1} of ${SECURITY_QUESTIONS_NEEDED}*\n${lead}`,
+          "Choose a question",
+          [
+            {
+              title: "Questions",
+              rows: questionsLeft(answers).map((q) => ({
+                id: `question:${q.code}`,
+                title: q.title,
+                description: q.question,
+              })),
+            },
+          ],
+          { footer: "Or reply with its number, or CANCEL to stop" },
+        ),
+      ],
+    };
+  }
+
+  private securityQuestion(
+    session: Extract<Session, { step: "security_question" }>,
+    { answer }: Context,
+  ): Transition {
+    const question = questionsLeft(session.answers).find(
+      (q, i) =>
+        answer === `question:${q.code}` ||
+        answer === String(i + 1) ||
+        answer === q.title.toLowerCase(),
+    );
+    if (!question)
+      return this.askSecurityQuestion(
+        session.answers,
+        "Sorry, I didn't catch that. Please choose one of the questions.",
+      );
+    if (question === OWN_QUESTION)
+      return {
+        next: { step: "security_own", answers: session.answers },
+        replies: [
+          text(
+            "Write your question, e.g. What was my first car? Choose one that only you can answer, and don't put the answer in it.",
+          ),
+        ],
+      };
+    return askSecurityAnswer(session.answers, question.code);
+  }
+
+  private securityOwn(
+    session: Extract<Session, { step: "security_own" }>,
+    { input }: Context,
+  ): Transition {
+    const question = parseOwnQuestion(input.text, session.answers);
+    if (!question.ok) return { next: session, replies: [text(question.error)] };
+    return askSecurityAnswer(session.answers, question.value);
+  }
+
+  private async securityAnswer(
+    session: Extract<Session, { step: "security_answer" }>,
+    user: User,
+    { input }: Context,
+  ): Promise<Transition> {
+    const answer = await this.security.newAnswer(
+      session.question,
+      input.text,
+      session.answers,
+    );
+    if (!answer.ok) return { next: session, replies: [text(answer.error)] };
+    const answers = [...session.answers, answer.value];
+    return answers.length < SECURITY_QUESTIONS_NEEDED
+      ? this.askSecurityQuestion(answers)
+      : this.saveSecurity(answers, user);
+  }
+
+  private async saveSecurity(
+    answers: SecurityAnswer[],
+    user: User,
+  ): Promise<Transition> {
+    await this.users.setSecurityAnswers(user.id, answers);
+    return this.menu("What would you like to do next?", [
+      text(
+        `✅ Your security questions are set. If you ever forget your PIN, reply *RESET PIN*.\n\n${PRIVACY_TIP}`,
+      ),
+    ]);
+  }
+
+  /** A message while the security questions form is open. */
+  private async securityFlow(
+    session: Extract<Session, { step: "security_flow" }>,
+    { answer }: Context,
+  ): Promise<Transition> {
+    if (TYPE_WORDS.has(answer)) {
+      await this.sessions.delete(flowKey(session.flowToken));
+      return this.askSecurityQuestion([]);
+    }
+    return {
+      next: session,
+      replies: [securityFlowMessage(session.flowToken, { offerChat: true })],
+    };
+  }
+
+  /* ---------------------------------------------------------- PIN reset */
+
+  /** Resetting a forgotten PIN starts with who the user is; it needs the security questions they set up. */
+  private async startReset(user: User, ctx: Context): Promise<Transition> {
+    if (await this.security.isLocked(user)) return this.resetLocked();
+    const question = await this.security.pick(user);
+    if (!question)
+      return this.menu("What would you like to do?", [
+        text(
+          "You haven't set up security questions, so your PIN can't be reset here. " +
+            "If you remember your PIN, you can set them up in the menu under *PIN & security*.",
+        ),
+      ]);
+    if (this.flowsOn("reset_pin", ctx.source)) {
+      const token = await this.newFlowToken("reset_pin", ctx);
+      return {
+        next: { step: "reset_flow", flowToken: token, question },
+        replies: [resetFlowMessage(token)],
+      };
+    }
+    return askResetBvn(question, RESET_LEAD);
+  }
+
+  private resetLocked(): Transition {
+    return this.menu("What would you like to do?", [
+      text(
+        "❌ Those details didn't match our records too many times, so PIN reset is locked for 24 hours. Your PIN hasn't changed.",
+      ),
+    ]);
+  }
+
+  /** The BVN, the date of birth, then the security question: checked together at the end. */
+  private async resetIdentity(
+    session: Extract<
+      Session,
+      { step: "reset_bvn" | "reset_dob" | "reset_answer" }
+    >,
+    user: User,
+    { input }: Context,
+  ): Promise<Transition> {
+    const { question } = session;
+    switch (session.step) {
+      case "reset_bvn": {
+        const bvn = parseBvn(input.text);
+        if (!bvn.ok) return { next: session, replies: [text(bvn.error)] };
+        return {
+          next: { step: "reset_dob", question, bvn: bvn.value },
+          replies: [text(dobPrompt("*Step 2 of 4*\nPlease enter"))],
+        };
+      }
+      case "reset_dob": {
+        const dob = parseDateOfBirth(input.text);
+        if (!dob.ok) return { next: session, replies: [text(dob.error)] };
+        return {
+          next: {
+            step: "reset_answer",
+            question,
+            bvn: session.bvn,
+            dateOfBirth: dob.value,
+          },
+          replies: [text(`*Step 3 of 4*\n${questionText(question)}`)],
+        };
+      }
+      case "reset_answer": {
+        const check = await this.security.verify(user, {
+          question,
+          bvn: session.bvn,
+          dateOfBirth: session.dateOfBirth,
+          answer: input.text,
+        });
+        if (check.ok) return askNewPin(Date.now() + RESET_WINDOW_MS);
+        if (check.left === 0) return this.resetLocked();
+        return askResetBvn(question, resetMismatch(check.left));
+      }
+    }
+  }
+
+  /** The new PIN, then the same again. */
+  private async resetPin(
+    session: Extract<Session, { step: "reset_pin" | "reset_pin_confirm" }>,
+    user: User,
+    { input }: Context,
+  ): Promise<Transition> {
+    const { until } = session;
+    if (Date.now() > until)
+      return this.menu("What would you like to do?", [
+        text(
+          "Your PIN reset took too long, so it was stopped. Your PIN hasn't changed. Reply *RESET PIN* to start again.",
+        ),
+      ]);
+    if (session.step === "reset_pin") {
+      const pin = parseNewPin(input.text, user.dateOfBirth);
+      if (!pin.ok) return { next: session, replies: [text(pin.error)] };
+      return {
+        next: {
+          step: "reset_pin_confirm",
+          until,
+          pinHash: await Bun.password.hash(pin.value),
+        },
+        replies: [text("Please enter your new PIN again to confirm it.")],
+      };
+    }
+    const check = await confirmNewPin(input.text, session.pinHash);
+    if (check === "invalid")
+      return {
+        next: session,
+        replies: [
+          text("Please enter your new 4-digit PIN again to confirm it."),
+        ],
+      };
+    if (check === "mismatch")
+      return {
+        next: { step: "reset_pin", until },
+        replies: [
+          text(
+            "Those PINs don't match. Please create your new 4-digit PIN again.",
+          ),
+        ],
+      };
+    return this.savePin(session.pinHash, user);
+  }
+
+  private async savePin(pinHash: string, user: User): Promise<Transition> {
+    await this.users.setPin(user.id, pinHash);
+    return this.menu("What would you like to do next?", [
+      text(
+        `✅ Your PIN has been reset. Use your new PIN from now on.\n\n${PRIVACY_TIP}`,
+      ),
+    ]);
+  }
+
+  /** A message while the PIN reset form is open. */
+  private async resetFlow(
+    session: Extract<Session, { step: "reset_flow" }>,
+    { answer }: Context,
+  ): Promise<Transition> {
+    if (TYPE_WORDS.has(answer)) {
+      await this.sessions.delete(flowKey(session.flowToken));
+      return this.resetInChat(session);
+    }
+    return {
+      next: session,
+      replies: [resetFlowMessage(session.flowToken, { offerChat: true })],
+    };
+  }
+
+  /** The chat steps from where the form got to. */
+  private resetInChat(
+    session: Extract<Session, { step: "reset_flow" }>,
+  ): Transition {
+    return session.until
+      ? askNewPin(session.until)
+      : askResetBvn(session.question, RESET_LEAD);
+  }
+
   /** Asks for the PIN that approves `action`: in the PIN Flow when it's on, or typed in the chat. */
   private async askPin(
     ctx: Context,
@@ -1649,9 +2060,9 @@ export class ConversationService {
   private async authorize(
     session: Extract<Session, { step: "authorize" }>,
     user: User,
-    { input }: Context,
+    ctx: Context,
   ): Promise<Transition> {
-    const pin = input.text.trim();
+    const pin = ctx.input.text.trim();
     if (!/^\d{4}$/.test(pin)) {
       return {
         next: session,
@@ -1663,7 +2074,7 @@ export class ConversationService {
       if (attempts >= MAX_PIN_ATTEMPTS) {
         return this.menu("What would you like to do?", [
           text(
-            "❌ Too many incorrect PIN attempts, so this request was cancelled.",
+            `❌ Too many incorrect PIN attempts, so this request was cancelled.\n\n${FORGOT_PIN}`,
           ),
         ]);
       }
@@ -1672,19 +2083,21 @@ export class ConversationService {
         next: { ...session, attempts },
         replies: [
           text(
-            `Incorrect PIN. You have ${left} attempt${left === 1 ? "" : "s"} left.`,
+            `Incorrect PIN. You have ${left} attempt${left === 1 ? "" : "s"} left.\n\n${FORGOT_PIN}`,
           ),
         ],
       };
     }
-    return this.approved(session.action, user);
+    return this.approved(session.action, user, ctx);
   }
 
   /** A request the PIN approved: a paginated view opens on its first page; anything else runs, then the menu. */
   private async approved(
     action: PendingAction,
     user: User,
+    ctx: Context,
   ): Promise<Transition> {
+    if (action.type === "security") return this.startSecurity(ctx);
     if (action.type === "products" || action.type === "history")
       return this.page(action.type, 1, user);
     return this.menu("Anything else?", [await this.execute(action, user)]);
@@ -1792,7 +2205,7 @@ export class ConversationService {
   }
 
   private async execute(
-    action: Exclude<PendingAction, { type: BrowseView }>,
+    action: Exclude<PendingAction, { type: BrowseView | "security" }>,
     user: User,
   ): Promise<OutboundMessage> {
     try {
@@ -1913,11 +2326,33 @@ const CANCELLED = {
   products: "Viewing your products",
   history: "Viewing your transaction history",
   liquidate: "Your liquidation",
-} as const satisfies Record<PendingAction["type"], string>;
+  security: "Setting up your security questions",
+  reset: "Your PIN reset",
+} as const satisfies Record<PendingAction["type"] | "reset", string>;
+
+/** The requests that would have moved money, which a cancellation says it didn't. */
+const MONEY_ACTIONS: ReadonlySet<keyof typeof CANCELLED> = new Set([
+  "fund",
+  "withdraw",
+  "buy",
+  "liquidate",
+]);
 
 /** The request a session of an onboarded user has in progress, or null at the menu. */
-function cancelledWhat(session: Session): PendingAction["type"] | null {
+function cancelledWhat(session: Session): keyof typeof CANCELLED | null {
   switch (session.step) {
+    case "security_question":
+    case "security_own":
+    case "security_answer":
+    case "security_flow":
+      return "security";
+    case "reset_bvn":
+    case "reset_dob":
+    case "reset_answer":
+    case "reset_pin":
+    case "reset_pin_confirm":
+    case "reset_flow":
+      return "reset";
     case "fund_amount":
       return "fund";
     case "withdraw_amount":
@@ -2199,6 +2634,59 @@ function isCompleteDraft(
   );
 }
 
+function askSecurityAnswer(
+  answers: SecurityAnswer[],
+  question: string,
+): Transition {
+  return {
+    next: { step: "security_answer", answers, question },
+    replies: [
+      text(
+        `*${questionText(question)}*\n\nSend your answer. Choose one you'll remember: capital letters, spaces and punctuation don't matter.`,
+      ),
+    ],
+  };
+}
+
+const FORGOT_PIN = "Forgot it? Reply *RESET PIN*.";
+
+const RESET_LEAD =
+  "Let's reset your PIN. First, I need to confirm it's you, with your BVN, date of birth and a security question.";
+
+export function resetMismatch(left: number): string {
+  return `Those details don't match our records. You have ${left} ${left === 1 ? "try" : "tries"} left.`;
+}
+
+function askResetBvn(question: string, lead: string): Transition {
+  return {
+    next: { step: "reset_bvn", question },
+    replies: [text(`${lead}\n\n${bvnPrompt("*Step 1 of 4*\nPlease enter")}`)],
+  };
+}
+
+function askNewPin(until: number): Transition {
+  return {
+    next: { step: "reset_pin", until },
+    replies: [
+      text(
+        `Thank you, that's confirmed. ✅\n\n${pinPrompt("*Step 4 of 4*\nCreate a new")}`,
+      ),
+    ],
+  };
+}
+
+function securityOfferMessage(): OutboundMessage {
+  return buttons(
+    "*One last step (optional): security questions*\n\n" +
+      "If you ever forget your PIN, you'll need these to reset it, together with your BVN and date of birth. " +
+      "Without them, a forgotten PIN can't be reset.",
+    [
+      { id: CHOICE.startSecurity, title: "Set up now" },
+      { id: CHOICE.skipSecurity, title: "Skip" },
+    ],
+  );
+}
+
 const TYPE_INSTEAD =
   "Can't open the form? Reply *TYPE* to answer here in the chat instead.";
 
@@ -2272,8 +2760,39 @@ function pinFlowMessage(action: PendingAction, token: string): OutboundMessage {
   return flowMessage(
     "pin",
     token,
-    `*${actionSummary(action)}*\n\nTap *Enter PIN* to approve. Can't open it? Reply with your 4-digit PIN instead, or CANCEL.`,
+    `*${actionSummary(action)}*\n\nTap *Enter PIN* to approve. Can't open it? Reply with your 4-digit PIN instead, or CANCEL. ${FORGOT_PIN}`,
     "Enter PIN",
     `*${actionSummary(action)}*\n\nPlease enter your 4-digit PIN to approve, or reply CANCEL.`,
+  );
+}
+
+function securityFlowMessage(
+  token: string,
+  { offerChat = false }: FormOptions = {},
+): OutboundMessage {
+  return flowMessage(
+    "security",
+    token,
+    `Tap *Set questions* to choose ${SECURITY_QUESTIONS_NEEDED} security questions and answer them. You'll need one of them if you ever reset your PIN.` +
+      (offerChat ? `\n\n${TYPE_INSTEAD}` : ""),
+    "Set questions",
+    // Unused: a refused form is replaced by the chat steps' own first question.
+    "Let's do it here in the chat.",
+  );
+}
+
+function resetFlowMessage(
+  token: string,
+  { offerChat = false }: FormOptions = {},
+): OutboundMessage {
+  return flowMessage(
+    "reset_pin",
+    token,
+    "Tap *Reset PIN* to confirm it's you, with your BVN, date of birth and a security question, and choose a new PIN. " +
+      "What you enter isn't shown in this chat." +
+      (offerChat ? `\n\n${TYPE_INSTEAD}` : ""),
+    "Reset PIN",
+    // Unused: a refused form is replaced by the chat steps' own first question.
+    "Let's do it here in the chat.",
   );
 }

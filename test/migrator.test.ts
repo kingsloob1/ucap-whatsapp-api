@@ -157,6 +157,7 @@ describe("migrator", () => {
       "admins",
       "conversation_events",
       "conversation_sessions",
+      "security_answers",
       "transactions",
       "user_products",
       "users",

@@ -65,12 +65,18 @@ function toMe(session: AdminSession): MeResponse {
   };
 }
 
-/** Removes what an admin must never see from a live state: the PIN hash, the full BVN. */
+/**
+ * Removes what an admin must never see from a live state, at any depth (a
+ * draft being reviewed holds them too): PIN and answer hashes, the full BVN.
+ */
 function redactState(state: Session): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...state };
-  if ("pinHash" in out) out.pinHash = "[redacted]";
-  if (typeof out.bvn === "string") out.bvn = maskBvn(out.bvn);
-  return out;
+  return JSON.parse(
+    JSON.stringify(state, (key, value: unknown) => {
+      if (/hash$/i.test(key)) return "[redacted]";
+      if (key === "bvn" && typeof value === "string") return maskBvn(value);
+      return value;
+    }),
+  ) as Record<string, unknown>;
 }
 
 /** The admin API behind the admin UI: sign-in, and the conversations the bot is having. */

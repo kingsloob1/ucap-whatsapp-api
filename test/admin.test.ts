@@ -208,6 +208,22 @@ describe("sessions", () => {
     expect(JSON.stringify(body)).not.toContain("22233344499");
   });
 
+  test("hide the BVN and PIN hash of a draft being reviewed too", async () => {
+    const reviewing = "2348031115555";
+    await simulate(reviewing, "hi");
+    await simulate(reviewing, "Proceed", "onboard:proceed");
+    for (const answer of ["22233344411", "15/06/1990", "1", "4826", "4826"])
+      await simulate(reviewing, answer);
+    const res = await fetch(`${base}/admin/api/sessions/${reviewing}`, {
+      headers: { cookie },
+    });
+    const { state } = (await res.json()) as { state: unknown };
+    expect(state).toMatchObject({
+      step: "review",
+      draft: { bvn: "*******4411", pinHash: "[redacted]" },
+    });
+  });
+
   test("can be reset: the next message starts from the welcome", async () => {
     const res = await fetch(
       `${base}/admin/api/sessions/${waId}/reset`,

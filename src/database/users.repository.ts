@@ -4,6 +4,7 @@ import { APP_DB } from "./database";
 import type {
   Holding,
   NewUser,
+  SecurityAnswer,
   TransactionPage,
   TransactionRecord,
   TransactionType,
@@ -93,6 +94,34 @@ export class UsersRepository {
         throw new DuplicateUserError("wa_id");
       throw error;
     }
+  }
+
+  async setPin(userId: number, pinHash: string): Promise<void> {
+    await this.sql`
+      UPDATE users SET pin_hash = ${pinHash}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE id = ${userId}`;
+  }
+
+  async securityAnswers(userId: number): Promise<SecurityAnswer[]> {
+    const rows: { question: string; answer_hash: string }[] = await this.sql`
+      SELECT question, answer_hash FROM security_answers WHERE user_id = ${userId}`;
+    return rows.map((r) => ({
+      question: r.question,
+      answerHash: r.answer_hash,
+    }));
+  }
+
+  /** Saves the user's security answers, replacing any they had. */
+  async setSecurityAnswers(
+    userId: number,
+    answers: readonly SecurityAnswer[],
+  ): Promise<void> {
+    await this.sql.begin(async (tx) => {
+      await tx`DELETE FROM security_answers WHERE user_id = ${userId}`;
+      for (const a of answers)
+        await tx`INSERT INTO security_answers (user_id, question, answer_hash)
+                 VALUES (${userId}, ${a.question}, ${a.answerHash})`;
+    });
   }
 
   async holdings(userId: number): Promise<Holding[]> {

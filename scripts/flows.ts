@@ -28,11 +28,15 @@ const NAMES: Record<FlowName, { name: string; categories: string[] }> = {
     name: "InvestNow fund, withdraw, buy",
     categories: ["OTHER"],
   },
+  security: { name: "InvestNow security questions", categories: ["OTHER"] },
+  reset_pin: { name: "InvestNow PIN reset", categories: ["OTHER"] },
 };
 const ENV: Record<FlowName, string> = {
   onboarding: "WHATSAPP_FLOW_ID_ONBOARDING",
   pin: "WHATSAPP_FLOW_ID_PIN",
   transaction: "WHATSAPP_FLOW_ID_TRANSACTION",
+  security: "WHATSAPP_FLOW_ID_SECURITY",
+  reset_pin: "WHATSAPP_FLOW_ID_RESET_PIN",
 };
 
 const config = loadConfig();

@@ -42,6 +42,8 @@ export function actionSummary(action: PendingAction): string {
       return "View your products and what you hold in each";
     case "history":
       return "View your transaction history";
+    case "security":
+      return "Set up your security questions";
   }
 }
 
