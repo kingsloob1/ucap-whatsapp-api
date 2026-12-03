@@ -32,6 +32,11 @@ export const users = sqliteTable(
     dateOfBirth: text("date_of_birth").notNull(),
     pinHash: text("pin_hash").notNull(),
     walletBalanceKobo: integer("wallet_balance_kobo").notNull().default(0),
+    /**
+     * An account of the dummy InvestNow backend, which an admin may clear. Off
+     * unless set, so an account from a real integration can never be.
+     */
+    isDummy: integer("is_dummy", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull().default(now),
     updatedAt: text("updated_at").notNull().default(now),
   },

@@ -46,5 +46,6 @@ export interface UserRow {
   date_of_birth: string;
   pin_hash: string;
   wallet_balance_kobo: number;
+  is_dummy: number;
   created_at: string;
 }

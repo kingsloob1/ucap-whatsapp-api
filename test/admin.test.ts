@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { INestApplication } from "@nestjs/common";
+import type { SQL } from "bun";
+import { APP_DB } from "../src/database/database";
+import { UsersRepository } from "../src/database/users.repository";
 import { passwordProblem } from "../src/admin/admins.repository";
 import { testApp } from "./helpers";
 
@@ -239,6 +242,115 @@ describe("sessions", () => {
         })
       ).status,
     ).toBe(404);
+  });
+});
+
+describe("clearing a user record", () => {
+  const waId = "2348031118888";
+  const bvn = "22233344455";
+
+  const clear = (id: string, as = cookie) =>
+    fetch(`${base}/admin/api/users/${id}`, {
+      method: "DELETE",
+      headers: { cookie: as },
+    });
+
+  async function onboard() {
+    await simulate(waId, "hi");
+    await simulate(waId, "Proceed", "onboard:proceed");
+    for (const answer of [bvn, "15/06/1990", "1", "4826", "4826"])
+      await simulate(waId, answer);
+    await simulate(waId, "Confirm", "review:confirm");
+  }
+
+  test("needs a signed-in admin", async () => {
+    expect((await clear(waId, "")).status).toBe(401);
+  });
+
+  test("deletes the account and all it owns, and the user can onboard again with the same BVN", async () => {
+    const users = app.get(UsersRepository);
+    const sql = app.get<SQL>(APP_DB);
+    await onboard();
+    const user = (await users.findByWaId(waId))!;
+    await users.fundWallet(user.id, 500_000);
+    await users.buyProduct(user.id, "MMF", 200_000);
+    const owned = async () => {
+      const rows: { n: number }[] = await sql`
+        SELECT (SELECT count(*) FROM transactions WHERE user_id = ${user.id})
+             + (SELECT count(*) FROM user_products WHERE user_id = ${user.id}) AS n`;
+      return Number(rows[0]!.n);
+    };
+    expect(await owned()).toBe(3);
+
+    const res = await clear(waId);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(await users.findByWaId(waId)).toBeNull();
+    expect(await owned()).toBe(0);
+
+    const detail = (await (
+      await fetch(`${base}/admin/api/sessions/${waId}`, { headers: { cookie } })
+    ).json()) as {
+      session: { status: string; endReason: string; onboarded: boolean };
+      user: unknown;
+      events: unknown[];
+    };
+    expect(detail.session).toMatchObject({
+      status: "ended",
+      endReason: "user record cleared by admin opsadmin",
+      onboarded: false,
+    });
+    expect(detail.user).toBeNull();
+    expect(detail.events.length).toBeGreaterThan(0);
+
+    const next = await fetch(
+      `${base}/dev/simulate`,
+      json({ from: waId, text: "hello" }),
+    );
+    expect(((await next.json()) as { step: string }).step).toBe(
+      "onboarding_prompt",
+    );
+    await onboard();
+    const again = (await users.findByWaId(waId))!;
+    expect(again.bvn).toBe(bvn);
+    expect(again.walletBalanceKobo).toBe(0);
+  });
+
+  test("refuses an account that isn't a dummy one, and the simulator's reset keeps it too", async () => {
+    const users = app.get(UsersRepository);
+    const sql = app.get<SQL>(APP_DB);
+    const real = "2348031116666";
+    await sql`
+      INSERT INTO users (wa_id, bvn, date_of_birth, pin_hash)
+      VALUES (${real}, '22233344466', '1990-06-15', 'x')`;
+    await simulate(real, "hi");
+
+    const res = await clear(real);
+    expect(res.status).toBe(403);
+    expect(await users.findByWaId(real)).toMatchObject({ isDummy: false });
+    const detail = (await (
+      await fetch(`${base}/admin/api/sessions/${real}`, { headers: { cookie } })
+    ).json()) as { session: { status: string }; user: { isDummy: boolean } };
+    expect(detail.session.status).toBe("active");
+    expect(detail.user.isDummy).toBe(false);
+
+    const reset = await fetch(`${base}/dev/users/${real}`, {
+      method: "DELETE",
+    });
+    expect(await reset.json()).toEqual({ deletedUser: false });
+    expect(await users.findByWaId(real)).not.toBeNull();
+  });
+
+  test("a number with no user record is a 404, and its conversation goes on", async () => {
+    const other = "2348031117777";
+    await simulate(other, "hi");
+    expect((await clear(other)).status).toBe(404);
+    const detail = (await (
+      await fetch(`${base}/admin/api/sessions/${other}`, {
+        headers: { cookie },
+      })
+    ).json()) as { session: { status: string } };
+    expect(detail.session.status).toBe("active");
   });
 });
 

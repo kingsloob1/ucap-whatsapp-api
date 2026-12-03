@@ -38,6 +38,7 @@ function toUser(row: UserRow): User {
     dateOfBirth: row.date_of_birth,
     pinHash: row.pin_hash,
     walletBalanceKobo: Number(row.wallet_balance_kobo),
+    isDummy: Boolean(Number(row.is_dummy)),
     createdAt: row.created_at,
   };
 }
@@ -57,19 +58,26 @@ export class UsersRepository {
     return rows[0] ? toUser(rows[0]) : null;
   }
 
+  /** Deletes a dummy account with its products and transactions (both cascade), never a real one. Answers whether it did. */
+  async deleteDummy(waId: string): Promise<boolean> {
+    const rows: unknown[] = await this
+      .sql`DELETE FROM users WHERE wa_id = ${waId} AND is_dummy = 1 RETURNING id`;
+    return rows.length > 0;
+  }
+
   async isBvnRegistered(bvn: string): Promise<boolean> {
     const rows: unknown[] = await this
       .sql`SELECT 1 FROM users WHERE bvn = ${bvn}`;
     return rows.length > 0;
   }
 
-  /** Saves a finished onboarding: the user and the products they chose, in one transaction. */
+  /** Saves a finished onboarding: the user and the products they chose, in one transaction. A dummy account: there is no real integration yet. */
   async create(input: NewUser): Promise<User> {
     try {
       return await this.sql.begin(async (tx) => {
         const rows: UserRow[] = await tx`
-          INSERT INTO users (wa_id, name, bvn, date_of_birth, pin_hash)
-          VALUES (${input.waId}, ${input.name}, ${input.bvn}, ${input.dateOfBirth}, ${input.pinHash})
+          INSERT INTO users (wa_id, name, bvn, date_of_birth, pin_hash, is_dummy)
+          VALUES (${input.waId}, ${input.name}, ${input.bvn}, ${input.dateOfBirth}, ${input.pinHash}, 1)
           RETURNING *`;
         const user = toUser(rows[0]!);
         for (const code of input.productCodes) {

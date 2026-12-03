@@ -1,27 +1,19 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { memoryDriver, sqliteDriver } from "@kingsleyweb/bun-cache";
-import type {
-  BunRequest,
-  BunResponse,
-  RouterHandler,
-} from "@kingsleyweb/bun-common";
+import type { BunRequest, RouterHandler } from "@kingsleyweb/bun-common";
 import { BunJobs, type JobsApi } from "@kingsleyweb/bun-jobs";
 import { jobsUi } from "@kingsleyweb/bun-jobs-ui";
 import { BunHttpAdapter } from "@kingsleyweb/bun-nest";
 import { BunCacheModule } from "@kingsleyweb/bun-nest/cache";
 import { BunJobsApiModule, InjectJobsApi } from "@kingsleyweb/bun-nest/jobs";
 import {
-  Controller,
-  Get,
   Inject,
   Logger,
   Module,
   type OnApplicationBootstrap,
   type OnModuleInit,
-  Res,
 } from "@nestjs/common";
-import { Describe } from "@kingsleyweb/bun-nest";
 import { HttpAdapterHost } from "@nestjs/core";
 import { APP_CONFIG, type AppConfig } from "../config";
 import { ConversationModule } from "../conversation/conversation.module";
@@ -31,13 +23,13 @@ import {
   rateLimitMiddleware,
 } from "../security/throttler-storage";
 import { ADMIN_CACHE, AdminAuthService } from "./admin-auth.service";
-import { AdminController, AdminGuard } from "./admin.controller";
+import { AdminPageController } from "./admin-page.controller";
+import { AdminController } from "./admin.controller";
+import { AdminGuard } from "./admin.guard";
 import { AdminsRepository } from "./admins.repository";
 
 export const JOBS_API_PATH = "/admin/jobs-api";
 export const JOBS_UI_PATH = "/admin/jobs";
-/** Where `bun run ui:build` puts the admin UI; served under /admin/static. */
-export const ADMIN_UI_DIR = join(import.meta.dir, "..", "..", "dist", "admin");
 
 /** Sign-in: admin accounts and their sessions, in a bun-cache store of their own. */
 @Module({
@@ -60,29 +52,6 @@ export const ADMIN_UI_DIR = join(import.meta.dir, "..", "..", "dist", "admin");
   exports: [AdminsRepository, AdminAuthService, AdminGuard],
 })
 export class AdminAuthModule {}
-
-/** The admin UI's page: a single-page app, so every /admin page is the same shell. */
-@Controller("admin")
-@Describe({ hidden: true })
-class AdminPageController {
-  @Get()
-  page(@Res() res: BunResponse) {
-    const file = join(ADMIN_UI_DIR, "admin.html");
-    if (!existsSync(file)) {
-      res
-        .status(503)
-        .type("text/plain")
-        .send(
-          "The admin UI isn't built yet: run `bun run ui:build`, or run the API in development (`bun run dev`), which serves it from source.",
-        );
-      return;
-    }
-    res.setHeader("cache-control", "no-store");
-    res.setHeader("x-frame-options", "DENY");
-    res.setHeader("referrer-policy", "no-referrer");
-    res.sendFile(file);
-  }
-}
 
 /**
  * The admin area:

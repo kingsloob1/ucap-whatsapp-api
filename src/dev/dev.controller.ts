@@ -11,13 +11,11 @@ import {
   Get,
   GoneException,
   HttpCode,
-  Inject,
   Post,
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
-import type { SQL } from "bun";
 import { ConversationService } from "../conversation/conversation.service";
-import { APP_DB } from "../database/database";
+import { UsersRepository } from "../database/users.repository";
 import { SessionsRepository } from "../database/sessions.repository";
 import { QueueService } from "../queue/queue.service";
 import { toPlainText } from "../whatsapp/messages";
@@ -82,7 +80,7 @@ export class DevController {
     private readonly queues: QueueService,
     private readonly log: SessionsRepository,
     private readonly flows: FlowExchangeService,
-    @Inject(APP_DB) private readonly sql: SQL,
+    private readonly users: UsersRepository,
   ) {}
 
   /** A Flow's Flow JSON, which the simulator renders as WhatsApp would. */
@@ -251,9 +249,7 @@ export class DevController {
   async reset(@ValidParams() params: ResetParams): Promise<ResetResponse> {
     await this.conversation.endSession(params.waId, "reset from the simulator");
     await this.log.deleteConversation(params.waId);
-    const rows: unknown[] = await this
-      .sql`DELETE FROM users WHERE wa_id = ${params.waId} RETURNING id`;
-    return { deletedUser: rows.length > 0 };
+    return { deletedUser: await this.users.deleteDummy(params.waId) };
   }
 
   /** What dry-run mode recorded instead of sending (the last 200 messages). */
