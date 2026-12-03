@@ -5,11 +5,11 @@
     "": {
       "name": "ucap-whatsapp-api",
       "dependencies": {
-        "@kingsleyweb/bun-cache": "3.0.0-rc.0",
-        "@kingsleyweb/bun-common": "3.0.0-rc.0",
-        "@kingsleyweb/bun-jobs": "3.0.0-rc.0",
-        "@kingsleyweb/bun-jobs-ui": "3.0.0-rc.0",
-        "@kingsleyweb/bun-nest": "3.0.0-rc.0",
+        "@kingsleyweb/bun-cache": "3.4.0",
+        "@kingsleyweb/bun-common": "3.4.0",
+        "@kingsleyweb/bun-jobs": "3.4.0",
+        "@kingsleyweb/bun-nest": "3.4.0",
+        "@kingsleyweb/bun-ui": "3.4.0",
         "@nestjs/common": "^12.3.3",
         "@nestjs/core": "^12.3.3",
         "@nestjs/throttler": "^6.7.1",
@@ -19,7 +19,7 @@
         "zod": "^4.6.7",
       },
       "devDependencies": {
-        "@kingsleyweb/bun-client": "3.0.0-rc.0",
+        "@kingsleyweb/bun-client": "3.4.0",
         "@types/bun": "^1.4.4",
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0",
@@ -91,19 +91,21 @@
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.25.12", "", { "os": "win32", "cpu": "x64" }, "sha512-alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA=="],
 
-    "@kingsleyweb/bun-cache": ["@kingsleyweb/bun-cache@3.0.0-rc.0", "", { "dependencies": { "@kingsleyweb/bun-common": "^3.0.0-rc.0" }, "peerDependencies": { "@types/bun": ">=1.4.2", "mongodb": ">=6", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@types/bun", "mongodb", "typescript"] }, "sha512-v4PByWcVCdX6B/QWPE+gzyBQZIBv2kdfdKLKqUBDQi7j9smnrT25jQO5Q4dl2NsAZzJc41dUUrh6PeVge+fXAQ=="],
+    "@kingsleyweb/bun-cache": ["@kingsleyweb/bun-cache@3.4.0", "", { "dependencies": { "@kingsleyweb/bun-common": "^3.4.0", "@kingsleyweb/bun-sql": "^3.4.0" }, "peerDependencies": { "@types/bun": ">=1.4.2", "mongodb": ">=6", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@types/bun", "mongodb", "typescript"] }, "sha512-JpionLMf/QYW1PiBWhTwQ6AUk0YvD5ROV7C7wWAb8vAHJbl58t8u5OpIqoNr04Bf4NYnEKOvIvLUs5OCNeAE7A=="],
 
-    "@kingsleyweb/bun-client": ["@kingsleyweb/bun-client@3.0.0-rc.0", "", { "dependencies": { "@kingsleyweb/bun-contract": "^3.0.0-rc.0" }, "peerDependencies": { "@kingsleyweb/bun-common": "^3.0.0-rc.0", "@tanstack/query-core": "^5.90.0", "@tanstack/query-persist-client-core": "^5.90.0", "@tanstack/react-query": "^5.90.0", "@types/bun": ">=1.4.2", "react": "^19.0.0", "typescript": "^5.9.3 || ^6.0.0", "zod": "^4" }, "optionalPeers": ["@kingsleyweb/bun-common", "@tanstack/query-core", "@tanstack/query-persist-client-core", "@tanstack/react-query", "@types/bun", "react", "typescript", "zod"], "bin": { "bun-client": "lib/codegen/cli.ts" } }, "sha512-lC2jC7lyz/lmMER+gSf1r3hb9wp0Vns0W/K1m22L2k2hwoAh9YTYOAnsEF4v/phiJUPP39YL6co20V6nDTwh2Q=="],
+    "@kingsleyweb/bun-client": ["@kingsleyweb/bun-client@3.4.0", "", { "dependencies": { "@kingsleyweb/bun-contract": "^3.4.0" }, "peerDependencies": { "@kingsleyweb/bun-common": "^3.4.0", "@tanstack/query-core": "^5.90.0", "@tanstack/query-persist-client-core": "^5.90.0", "@tanstack/react-query": "^5.90.0", "@types/bun": ">=1.4.2", "react": "^19.0.0", "typescript": "^5.9.3 || ^6.0.0", "zod": "^4" }, "optionalPeers": ["@kingsleyweb/bun-common", "@tanstack/query-core", "@tanstack/query-persist-client-core", "@tanstack/react-query", "@types/bun", "react", "typescript", "zod"], "bin": { "bun-client": "lib/codegen/cli.ts" } }, "sha512-bI0N3XxCt5nuthFYKUKrOi7YYOC+6gJFzWOf7rU4Mbm9/2KH15nwI6HhQ6PcbJq3ccKWXZLzFKuCY67gYIqNkw=="],
 
-    "@kingsleyweb/bun-common": ["@kingsleyweb/bun-common@3.0.0-rc.0", "", { "dependencies": { "@kingsleyweb/bun-contract": "^3.0.0-rc.0", "@routejs/router": "^3.0.3", "@types/accepts": "^1.3.7", "@types/busboy": "^1.5.4", "@types/type-is": "^1.6.7", "accepts": "^1.3.8", "busboy": "^1.6.0", "file-type": "^22.0.1", "mime": "^4.0.6", "parse-domain": "^8.3.1", "picoquery": "^2.5.0", "type-is": "^2.1.0" }, "peerDependencies": { "@kingsleyweb/bun-api-docs-ui": "^3.0.0-rc.0", "@types/bun": ">=1.4.2", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@kingsleyweb/bun-api-docs-ui", "@types/bun", "typescript"] }, "sha512-YiR/bl6/fkM8s2Xtt5yY66mQFHlFACwaMM8dd1Md9P078Bj5pnb4nPkGNKLJPX/JFobmBkGsMYASGH2oAAS+aQ=="],
+    "@kingsleyweb/bun-common": ["@kingsleyweb/bun-common@3.4.0", "", { "dependencies": { "@kingsleyweb/bun-contract": "^3.4.0", "@routejs/router": "^3.0.3", "@types/accepts": "^1.3.7", "@types/busboy": "^1.5.4", "@types/type-is": "^1.6.7", "accepts": "^1.3.8", "busboy": "^1.6.0", "file-type": "^22.0.1", "mime": "^4.0.6", "parse-domain": "^8.3.1", "picoquery": "^2.5.0", "type-is": "^2.1.0" }, "peerDependencies": { "@kingsleyweb/bun-ui": "^3.4.0", "@types/bun": ">=1.4.2", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@kingsleyweb/bun-ui", "@types/bun", "typescript"] }, "sha512-PNYMx5/8qIEUPRyA/GzblW8Ujmpsnu2b+nrxA6q5DHq/hgyJBgyI6RjYL3VOTLS2KbkGbgH5X7kIFW33/mYtxw=="],
 
-    "@kingsleyweb/bun-contract": ["@kingsleyweb/bun-contract@3.0.0-rc.0", "", { "peerDependencies": { "@types/bun": ">=1.4.2", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@types/bun", "typescript"] }, "sha512-ZqXQ5a3Dg+ATv8rAqY7l10dtpCDmv/+nwpwIonQDlwnPEjiaPv4Zw6W28nGrw+cyiIo1pdloxhZ8s4Q/6g1gZQ=="],
+    "@kingsleyweb/bun-contract": ["@kingsleyweb/bun-contract@3.4.0", "", { "peerDependencies": { "@types/bun": ">=1.4.2", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@types/bun", "typescript"] }, "sha512-/hxAeoztWNmIgUEhDdtziPylKVrgzqMsSJA+l1ptdCgpaQgGfJFi6eNRymOzOQk0G8cwiyqNGd6dKYSZJgLG9w=="],
 
-    "@kingsleyweb/bun-jobs": ["@kingsleyweb/bun-jobs@3.0.0-rc.0", "", { "dependencies": { "@kingsleyweb/bun-common": "^3.0.0-rc.0" }, "peerDependencies": { "@types/bun": ">=1.4.2", "chrono-node": ">=2.7.0 <3", "mongodb": ">=6", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@types/bun", "chrono-node", "mongodb", "typescript"] }, "sha512-F3k6pBVeLazcwA1w7JwqgizR34yqIWXOBr1Tc7OeuclA/oga7BP4QsyyQhwcsGRX7oHZiLxC9kxWPVs2VHMbow=="],
+    "@kingsleyweb/bun-jobs": ["@kingsleyweb/bun-jobs@3.4.0", "", { "dependencies": { "@kingsleyweb/bun-common": "^3.4.0", "@kingsleyweb/bun-sql": "^3.4.0" }, "peerDependencies": { "@types/bun": ">=1.4.2", "chrono-node": ">=2.7.0 <3", "mongodb": ">=6", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@types/bun", "chrono-node", "mongodb", "typescript"] }, "sha512-ReUe0p0g7fBaG0kPZhRkOpkoGRgbZAr1lEhm7hGuuQJ1RjW7on4mm8gfJWqn30j5z1U7Vys9jE8eyKRg6DuJrw=="],
 
-    "@kingsleyweb/bun-jobs-ui": ["@kingsleyweb/bun-jobs-ui@3.0.0-rc.0", "", { "dependencies": { "@kingsleyweb/bun-common": "^3.0.0-rc.0" }, "peerDependencies": { "@kingsleyweb/bun-jobs": "^3.0.0-rc.0", "@types/bun": ">=1.4.2" }, "optionalPeers": ["@types/bun"] }, "sha512-YKThaJePOEJ3vM9YBwgIjAawS3vWmDtHOhnSu++A+5Ei/u+CqpA/N4gQTeuHYRGo0TRmW+EcrtaihQiANlBeqQ=="],
+    "@kingsleyweb/bun-nest": ["@kingsleyweb/bun-nest@3.4.0", "", { "dependencies": { "@kingsleyweb/bun-common": "^3.4.0" }, "peerDependencies": { "@kingsleyweb/bun-auth": "^3.4.0", "@kingsleyweb/bun-cache": "^3.4.0", "@kingsleyweb/bun-jobs": "^3.4.0", "@kingsleyweb/bun-security": "^3.4.0", "@nestjs/common": "^11.1.20 || ^12.0.0", "@nestjs/core": "^11.1.20 || ^12.0.0", "@nestjs/microservices": "^11.1.20 || ^12.0.0", "@nestjs/terminus": "^11.1.1 || ^12.0.0", "@nestjs/websockets": "^11.1.20 || ^12.0.0", "@types/bun": ">=1.4.2", "rxjs": "^7.1.0", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@kingsleyweb/bun-auth", "@kingsleyweb/bun-cache", "@kingsleyweb/bun-jobs", "@kingsleyweb/bun-security", "@nestjs/microservices", "@nestjs/terminus", "@nestjs/websockets", "@types/bun", "typescript"] }, "sha512-24tyLvSYd9Fn2k5V2So0w9CrQ+AGutWToFlRbqsGGo/P6O+e30MJreChooNfgnwAJtE0xsNmYDJm8YdcktjeIg=="],
 
-    "@kingsleyweb/bun-nest": ["@kingsleyweb/bun-nest@3.0.0-rc.0", "", { "dependencies": { "@kingsleyweb/bun-common": "^3.0.0-rc.0" }, "peerDependencies": { "@kingsleyweb/bun-cache": "^3.0.0-rc.0", "@kingsleyweb/bun-jobs": "^3.0.0-rc.0", "@nestjs/common": "^11.1.20 || ^12.0.0", "@nestjs/core": "^11.1.20 || ^12.0.0", "@nestjs/microservices": "^11.1.20 || ^12.0.0", "@nestjs/websockets": "^11.1.20 || ^12.0.0", "@types/bun": ">=1.4.2", "rxjs": "^7.1.0", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@kingsleyweb/bun-cache", "@kingsleyweb/bun-jobs", "@nestjs/microservices", "@nestjs/websockets", "@types/bun", "typescript"] }, "sha512-1Mk2BlpxOdNLwKLPilluFQQeFyVVbMDp8w1LlWj55opMZRfa6gAtWjTxlyil8UaS7OZtgALbUXyP/OTVSRl3cQ=="],
+    "@kingsleyweb/bun-sql": ["@kingsleyweb/bun-sql@3.4.0", "", { "dependencies": { "@kingsleyweb/bun-common": "^3.4.0" }, "peerDependencies": { "@types/bun": ">=1.4.2", "mongodb": ">=6", "typescript": "^5.9.3 || ^6.0.0" }, "optionalPeers": ["@types/bun", "mongodb", "typescript"] }, "sha512-ZYC4O8cNohCYLttqQtSw99QPXygxpP+u9uttpk0NiQ+vMPZrBpCVlIRfAxSz6QIzMKhXzbinYPYNad0BSO4f6A=="],
+
+    "@kingsleyweb/bun-ui": ["@kingsleyweb/bun-ui@3.4.0", "", { "dependencies": { "@kingsleyweb/bun-common": "^3.4.0", "@kingsleyweb/bun-contract": "^3.4.0" }, "peerDependencies": { "@kingsleyweb/bun-jobs": "^3.4.0", "@kingsleyweb/bun-security": "^3.4.0", "@types/bun": ">=1.4.2" }, "optionalPeers": ["@kingsleyweb/bun-jobs", "@kingsleyweb/bun-security", "@types/bun"] }, "sha512-JRt6IAR5uUH5Ct6rfStkDyVvEWuBoz7eZ14hW3eWpUt423G8+L8Lby4rTTW5cQvJaIxLlN70gZRmFmWMoS9H/w=="],
 
     "@lukeed/csprng": ["@lukeed/csprng@1.1.0", "", {}, "sha512-Z7C/xXCiGWsg0KuKsHTKJxbWhpI3Vs5GwLfOean7MGyVFGqdRgBbAjOCh6u4bbjPc/8MJ2pZmK/0DLdCbivLDA=="],
 

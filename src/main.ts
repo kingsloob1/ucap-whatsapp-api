@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BunHttpAdapter } from "@kingsleyweb/bun-nest";
 import { type INestApplication, Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { trustedHops } from "./security/client-ip";
 import { ADMIN_UI_DIR } from "./admin/admin-page.controller";
 import { AppModule } from "./app.module";
 import { adapterRef } from "./dev/ui-document";
@@ -60,6 +61,7 @@ export async function createApp(
     (builtChat ? { "/": Response.redirect("/chat/", 302) } : undefined);
   // rawBody keeps the exact bytes Meta signed, for the X-Hub-Signature-256 check.
   const adapter = new BunHttpAdapter(30_000, {
+    trustProxy: trustedHops(config),
     // bun-nest has no default body cap: WhatsApp deliveries are small, 1 MB is generous.
     request: { parseBody: { maxContentLength: "1mb" }, parseCookies: true },
     server: {
